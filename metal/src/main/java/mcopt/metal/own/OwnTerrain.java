@@ -2012,18 +2012,28 @@ public final class OwnTerrain {
 					OwnNative.solidOcc(this.own, this.enc, 0, 0, 0, 0, 0, 0);
 				}
 			}
-			OwnFrag.Config fc = OwnFrag.config(occ || FAT || quads || prefilter, OwnTieGroups.CLOSE ? this.tieCloseFallback() : 0);
+			int tieReason = OwnTieGroups.CLOSE ? this.tieCloseFallback() : 0;
 			// (OwnCullKeep: the last cull's lists again while they hold all this frame can show)
-			boolean keep = OwnCullKeep.ON && fc != null && !fc.uocc() && !graph && !OwnSolid.ON && OwnFrag.sectionCull(fc), kept = false;
+			boolean keepable = OwnCullKeep.ON && !(occ || FAT || quads || prefilter || graph || OwnSolid.ON);
+			long fa = keepable ? MetalBridge.bufferAddress(fog.buffer()) : 0;
+			float fogStart = fa == 0 ? 0 : RawMem.getFloat(fa + fog.offset() + 24), fogEnd = fa == 0 ? 0 : OwnFrag.sphereEnd(fa + fog.offset());
+			double cx = camera.pos.x, cy = camera.pos.y, cz = camera.pos.z;
+			int freeze = 0;
+			if (keepable) {
+				if (OwnCullKeep.FREEZE) {
+					var target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+					this.cullKeep.compare(clip, cx, cy, cz, renderDistance, this.listCap, nowMs, (int) fadeMs, fogStart, fogEnd, target.width, target.height);
+					freeze = this.cullKeep.freeze(OwnFrag.freezeConfig(tieReason) != null && (this.frag == null || this.frag.tested || this.cullKeep.warming()));
+				}
+				this.cullKeep.frame(f, clip, cx, cy, cz);
+			}
+			OwnFrag.Config fc = freeze > 0 ? OwnFrag.freezeConfig(tieReason) : OwnFrag.config(occ || FAT || quads || prefilter, tieReason);
+			boolean keep = keepable && fc != null && !fc.uocc() && OwnFrag.sectionCull(fc), kept = freeze == 3;
 			float reach = 0;
 			if (keep) {
-				long fa = MetalBridge.bufferAddress(fog.buffer());
-				float fogStart = fa == 0 ? 0 : RawMem.getFloat(fa + fog.offset() + 24), fogEnd = fa == 0 ? 0 : OwnFrag.sphereEnd(fa + fog.offset());
-				double cx = camera.pos.x, cy = camera.pos.y, cz = camera.pos.z;
-				this.cullKeep.frame(f, clip, cx, cy, cz);
 				kept = this.cullKeep.holds(fc, f, cx, cy, cz, renderDistance, this.listCap, nowMs, (int) fadeMs, fa != 0, fogStart, fogEnd);
 				if (!kept) reach = this.cullKeep.cull(fc, f, cx, cy, cz, renderDistance, this.listCap, nowMs, (int) fadeMs, fa != 0, fogStart, fogEnd);
-			} else {
+			} else if (freeze < 2) {
 				this.cullKeep.drop();
 			}
 			int cullCount = this.maxSlot + 1;
@@ -2076,7 +2086,7 @@ public final class OwnTerrain {
 				return true;
 			}
 			if (fc != null) {
-				fragSplit = this.frag.draw(fc, d, arena, this.tables[k], this.recBuffer, u, atlas, sampler, light, lightSampler);
+				fragSplit = this.frag.draw(fc, d, arena, this.tables[k], this.recBuffer, u, atlas, sampler, light, lightSampler, freeze >= 2);
 				draw = false;  // (the base path's draws below are skipped)
 			}
 			int flat = LEVEL ? 8 : 0;

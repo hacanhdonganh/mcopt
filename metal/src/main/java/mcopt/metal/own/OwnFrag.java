@@ -501,6 +501,11 @@ final class OwnFrag {
 		return tieReason != 0 && FLAGS_NO_UOCC != null ? FLAGS_NO_UOCC : c;
 	}
 
+	/** The configuration with the unit occlusion for OwnCullKeep's freeze (null: none, or a frame that can't rely on it, as in config). */
+	static @Nullable Config freezeConfig(int tieReason) {
+		return FLAGS != null && FLAGS.uocc() && PIPE && FLAGS.diag == 0 && sectionCull(FLAGS) && (tieReason == 0 || !tieCloseOn()) ? FLAGS : null;
+	}
+
 	/** tieClose this frame. */
 	static boolean tieCloseOn() {
 		// (OwnTieGroups.ON false: -Dmcopt.metal.inFlight > 2, tieClose is simply off and frames draw as production)
@@ -549,6 +554,8 @@ final class OwnFrag {
 	private long cullFrame, fragFrame = MemoryUtil.nmemCalloc(1, FRAG_FRAME_BYTES), clipAddr = MemoryUtil.nmemCalloc(1, 64);
 	private int cullFrameLength;
 	private @Nullable Config last;
+	/** The last frame with uocc made its pyramid and test (else every unit went to phase B and the marks are old). */
+	boolean tested;
 	/** This frame's atlas, sampler and lightmap handles (resolved once per frame, not per draw). */
 	private long hAtlas, hSampler, hLight, hLightSampler;
 	/** A draw of this frame's sequence already bound every resource on the open encoder (later draws pass K_BOUND). */
@@ -720,9 +727,9 @@ final class OwnFrag {
 		}
 	}
 
-	/** This frame draws the last cull's lists again (OwnCullKeep; never with uocc). */
+	/** This frame draws the last cull's lists again (OwnCullKeep; with uocc only frozen). */
 	void kept() {
-		if (UOCC_AUTO > 0 && this.argsLists != 0) this.sampleArgs(false);
+		if (UOCC_AUTO > 0 && this.argsLists < 0) this.sampleArgs(false);
 		if (PRE_EARLY) OwnNative.preCommit(this.enc);
 	}
 
@@ -765,7 +772,8 @@ final class OwnFrag {
 	 * The layers' draws in c's order into the open render pass. d: the DrawFrame (listBase written here per draw). True if the pass was
 	 * split (the caller then restores the pass's state, MetalBridge.restorePass).
 	 */
-	boolean draw(Config c, long d, long arena, long table, long recs, long u, GpuTextureView atlas, GpuSampler sampler, GpuTextureView light, GpuSampler lightSampler) {
+	boolean draw(Config c, long d, long arena, long table, long recs, long u, GpuTextureView atlas, GpuSampler sampler, GpuTextureView light, GpuSampler lightSampler,
+		boolean frozen) {
 		boolean split = false;
 		this.hAtlas = MetalBridge.viewHandle(atlas);
 		this.hSampler = MetalBridge.samplerHandle(sampler);
@@ -792,6 +800,18 @@ final class OwnFrag {
 				if (this.a1sDidSplit) split = true;
 			}
 			if (!SPLIT_A && SPLIT_NEAR <= 0) this.layer(c, 1, base | 1, d, arena, table, recs, u, atlas, sampler, light, lightSampler, this.lists, this.args);
+			if (frozen) {
+				// (OwnCullKeep: phase A is all the view shows)
+				if (SPLIT_NEAR > 0) {
+					int bank = c.listCount();
+					this.layer(c, 0, base, d, arena, table, recs, u, atlas, sampler, light, lightSampler, this.lists, this.args, bank);
+					this.layer(c, 1, base | 1, d, arena, table, recs, u, atlas, sampler, light, lightSampler, this.lists, this.args, 0);
+					this.layer(c, 1, base | 1, d, arena, table, recs, u, atlas, sampler, light, lightSampler, this.lists, this.args, bank);
+				} else if (SPLIT_A) {
+					this.layer(c, 1, base | 1, d, arena, table, recs, u, atlas, sampler, light, lightSampler, this.lists, this.args);
+				}
+				return split;
+			}
 			if (c.diag == 2) {
 				// (diagnostic nosplit: phase A alone)
 				return false;
@@ -802,6 +822,7 @@ final class OwnFrag {
 			boolean late = TEST_LATE && (SPLIT_NEAR > 0 || SPLIT_A) && !c.rpyr && c.diag != 1;  // (the test reads the pyramid the first call built)
 			split = OwnNative.fragUocc(this.own, this.enc, this.cullFrame, this.cullFrameLength, this.fragFrame, FRAG_FRAME_BYTES, this.clipAddr, table, recs,
 				this.args, lists(c), uoccMode | (late ? 2048 : 0)) == 1;
+			this.tested = split;
 			this.bound = false;  // (a new encoder: nothing bound)
 			if (SPLIT_NEAR > 0) {
 				// phase A's farther sections' solid units, then all of phase A's cutout units (both banks), in an encoder of their own;

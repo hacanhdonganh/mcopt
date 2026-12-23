@@ -13,12 +13,20 @@ import org.joml.Vector4f;
  * camera moved at most {@link #reach} blocks (the cull's facing, fog and distance tests allow that much more) and the frame's whole
  * view pyramid lies inside the culled planes. A still camera culls once, with the frustum as it is. A turning one culls with the planes
  * it turns towards opened by the next few frames' turn: how many is where the cull saved and the vertices added balance.
+ *
+ * <p>-Dmcopt.own.frag.freeze=true: once nothing about the view or the sections has changed for {@link #wait} frames, {@link #WARM_FRAMES}
+ * frames are drawn with the unit occlusion (uocc), whose last tests then ran against the whole view's depth, and from then on only the
+ * units those tests found visible are drawn, with no cull, test or pass split, until anything changes. The same camera sees the same
+ * samples of the same terrain, so a unit hidden then is hidden now: the picture is the same.
  */
 final class OwnCullKeep {
 	static final boolean ON = Boolean.getBoolean("mcopt.own.frag.cullKeep");
 	/** The turn (radians) times frames squared a cull is opened for: a cull's cost over the vertex cost of a radian of view. */
 	private static final float BALANCE = Integer.getInteger("mcopt.own.frag.cullKeepK", 120) * 1e-3f;
 	private static final int MAX_FRAMES = 32, STILL_FRAMES = 30;
+	static final boolean FREEZE = ON && Boolean.getBoolean("mcopt.own.frag.freeze");
+	/** With two sets of marks (OwnFrag PIPE): a set's first frame draws and tests all, its second tests against all of it. */
+	private static final int WARM_FRAMES = 4, WAIT_MIN = 16, WAIT_MAX = 256;
 	private static final float MAX_TURN = 0.35f, MAX_REACH = 1f;
 	/** Inside the cull's own half block of slack at any render distance: a ray's and the eye's rounding. */
 	private static final float RAY_EPS = 1e-4f, EYE_EPS = 0.05f;
@@ -52,6 +60,55 @@ final class OwnCullKeep {
 	private int versionFrames, versionSeen;
 	private final Matrix4f inverse = new Matrix4f();
 	private final Vector4f point = new Vector4f();
+
+	/** Frames in a row with the same matrix, camera, sections, fog and size, all fades over. */
+	private int same;
+	private final Matrix4f lastClip = new Matrix4f();
+	private float lastFogStart, lastFogEnd;
+	private int lastDistance, lastListCap, lastVersion, lastWidth, lastHeight;
+	/** The freeze: frames into it (up to WARM_FRAMES warm ones, then frozen ones), how long the view must be the same before it. */
+	private int freeze, wait = WAIT_MIN;
+	/** The lists in use are the frozen ones. */
+	private boolean frozen;
+
+	/** This frame against the last one, for {@link #freeze}; before {@link #frame}. */
+	void compare(Matrix4f clip, double x, double y, double z, int distance, int listCap, int nowMs, int fadeMs, float fogStart, float fogEnd, int width, int height) {
+		boolean equal = this.haveLast && x == this.lastX && y == this.lastY && z == this.lastZ && clip.equals(this.lastClip) && this.version == this.lastVersion
+			&& distance == this.lastDistance && listCap == this.lastListCap && fogStart == this.lastFogStart && fogEnd == this.lastFogEnd
+			&& width == this.lastWidth && height == this.lastHeight && nowMs - this.lastUpload >= fadeMs;
+		this.same = equal ? this.same + 1 : 0;
+		this.lastClip.set(clip);
+		this.lastVersion = this.version;
+		this.lastDistance = distance;
+		this.lastListCap = listCap;
+		this.lastFogStart = fogStart;
+		this.lastFogEnd = fogEnd;
+		this.lastWidth = width;
+		this.lastHeight = height;
+	}
+
+	/** Still in the frames whose tests make the frozen lists: whether the test runs isn't known yet in the first. */
+	boolean warming() {
+		return this.freeze == 0;
+	}
+
+	/** This frame: 0 as ever, 1 drawn with the unit occlusion, 2 frozen (its lists made by this frame's cull), 3 frozen (drawn again). able: uocc can be used. */
+	int freeze(boolean able) {
+		if (!able || this.same < this.wait || this.freeze > WARM_FRAMES && !this.frozen) {
+			if (this.freeze > 0) {
+				// (a short one cost more than it saved: the next waits longer)
+				this.wait = this.freeze < WARM_FRAMES + 64 ? Math.min(WAIT_MAX, this.wait * 2) : Math.max(WAIT_MIN, this.wait / 2);
+				this.freeze = 0;
+			}
+			return 0;
+		}
+		this.freeze = Math.min(this.freeze + 1, 1 << 20);
+		if (this.freeze <= WARM_FRAMES) return 1;
+		if (this.freeze > WARM_FRAMES + 1) return 3;
+		this.valid = false;
+		this.frozen = true;
+		return 2;
+	}
 
 	/** This frame's camera and motion; f: its CullFrame (planes in place), clip: its matrix (camera-relative), x, y, z: the camera. */
 	void frame(long f, Matrix4f clip, double x, double y, double z) {
@@ -189,11 +246,13 @@ final class OwnCullKeep {
 		this.cullFogEnd = fogEnd;
 		this.cullConfig = config;
 		this.valid = this.usable;
+		this.frozen = false;
 		return this.reach;
 	}
 
 	/** The lists were filled by something else (a cull with the unit occlusion, another path). */
 	void drop() {
 		this.valid = false;
+		this.frozen = false;
 	}
 }
