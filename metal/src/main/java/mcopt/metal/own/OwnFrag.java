@@ -680,8 +680,8 @@ final class OwnFrag {
 			RawMem.putFloat(g + 56, sphereEnd > 0 ? sphereEnd + reach : 0);
 			MemoryUtil.memCopy(g, this.fragFrame, FRAG_FRAME_BYTES);  // (the unit test reads it at draw time)
 			// a1Exact: the cull writes A1's exact-count draws (mode 1)
-			// (not with tight: its vertex path reads the list as records; not with cutfirst's reversed solid order)
-			boolean able = c.uocc && !c.mesh && !c.mesh4 && !c.nonidx && !c.posonly && !c.tight && c.order != CUTFIRST && !Boolean.getBoolean("mcopt.own.fat");
+			// (not with cutfirst's reversed solid order)
+			boolean able = c.uocc && !c.mesh && !c.mesh4 && !c.nonidx && !c.posonly && c.order != CUTFIRST && !Boolean.getBoolean("mcopt.own.fat");
 			this.a1Req = A1_EXACT;
 			this.a2Req = A2_EXACT;
 			this.a1Exact = able && !EXACT_GATED && this.a1Req;

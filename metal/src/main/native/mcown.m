@@ -623,11 +623,11 @@ int mco_draw(Own *w, Enc *enc, int cutout, const void *frame, int frameLength, i
 	int bound = (cutout & (1 << 24)) != 0;
 	cutout &= ~(64 | (1 << 16) | (1 << 17) | (1 << 24));
 	// -Dmcopt.own.frag.vGroup: a phase A class draw (args of a frag cull that grouped this frame, a list's draw, the plain instanced path:
-	// not the table, mesh, non-indexed, per-quad, reversed, tight, position-only variants, not translucent, not FAT lists)
+	// not the table, mesh, non-indexed, per-quad, reversed, position-only variants, not translucent, not FAT lists)
 	// becomes instances of 2^sh units: kind bit 11 (F_GROUP), frag_finish's arguments, the larger index buffer, the class size at 29
 	uint32_t vgGrp[4] = {0, 0, 0, 0};
 	id<MTLBuffer> vgArgs = nil;
-	if (!indices && !w->fat && (cutout & 15) != 3 && !(cutout & ((1 << 7) | (1 << 12) | (1 << 20) | (1 << 21) | (1 << 22) | (1 << 23) | (1 << 25) | (1 << 26)
+	if (!indices && !w->fat && (cutout & 15) != 3 && !(cutout & ((1 << 7) | (1 << 12) | (1 << 20) | (1 << 21) | (1 << 22) | (1 << 23) | (1 << 26)
 		| (1 << 27) | (1 << 28) | (1 << 29) | (1 << 30)))) {
 		int v = ownVgFind(w, args);
 		if (w->a1sGOut && (void *) args == w->a1sGOut && (argsOffset == 0 || argsOffset == 20)) {

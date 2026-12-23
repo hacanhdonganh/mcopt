@@ -1445,7 +1445,7 @@ constant bool F_REVERSE_SET [[function_constant(12)]];
 constant bool F_REVERSE = is_function_constant_defined(F_REVERSE_SET) && F_REVERSE_SET;
 // F_TIGHT: the unit's record and the compact vertex each in one 16-byte load (the compiler otherwise splits the record into two
 // load rounds around the padding test and the vertex into four loads), and no default outputs for padding lanes (their triangles
-// lie outside the clip volume, so nothing reads them). The same values reach the same arithmetic: outputs are bit-identical.
+// lie outside the clip volume, so nothing reads them). The same values reach the same arithmetic.
 constant bool F_TIGHT_SET [[function_constant(13)]];
 constant bool F_TIGHT = is_function_constant_defined(F_TIGHT_SET) && F_TIGHT_SET;
 // F_POSONLY: probe only: the vertex stage outputs the position alone (with own_fs_pos), the geometry's floor with no varyings
@@ -1650,8 +1650,13 @@ vertex VOut own_vs(uint vid [[vertex_id]], uint iid [[instance_id]], constant Dr
 		origin = int3(s.x, s.y, s.z);
 		uploadMs = s.uploadMs;
 		base = 0;
-	} else if (F_TIGHT) {
-		uint4 r4 = ((device const uint4 *) recs)[lists[df.listBase + iid] * 2];  // Rec: quadStart, slot, meta, plane | lo, hi, pad
+	} else if (F_TIGHT && !F_QFLAT) {
+		uint le = F_GROUP ? lists[lb + (iid << grp.z) + gUnit] : lists[lb + iid];
+		if (F_GROUP && le == 0xFFFFFFFFu) {
+			o.pos = float4(0, 0, -2, 1);  // (a sentinel, as below)
+			return o;
+		}
+		uint4 r4 = ((device const uint4 *) recs)[le * 2];                       // Rec: quadStart, slot, meta, plane | lo, hi, pad
 		uint4 s4 = ((device const uint4 *) sections)[r4.y * 2];                 // Section: x, y, z, uploadMs | recStart, recCount, pad
 		quadStart = r4.x;
 		meta = r4.z;
@@ -1700,7 +1705,7 @@ vertex VOut own_vs(uint vid [[vertex_id]], uint iid [[instance_id]], constant Dr
 	// F_NONIDX: vertex_id runs 6 a quad in vanilla's index order {0, 1, 2, 2, 3, 0}
 	uint quad = QUADS ? 0 : F_NONIDX ? vid / 6 : qtab ? (qe == 0xFFFFFFFFu ? 64u : (qe & 63) << A1_SH | (qslot & ((1u << A1_SH) - 1))) : F_GROUP ? gQuad : vid >> 2;
 #ifdef OWN_TFLAT
-	if (TRANSLUCENT && !FAT && !F_TIGHT) quad = lists[df.listBase + (vid >> 2)] & 63;
+	if (TRANSLUCENT && !FAT) quad = lists[df.listBase + (vid >> 2)] & 63;
 #endif
 	uint corner = F_NONIDX ? (0x032210u >> ((vid % 6) * 4)) & 3 : vid & 3;
 	if (quad > (meta & 63)) {
