@@ -2,6 +2,7 @@ package mcopt.metal.mixin.cpu;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import mcopt.metal.cpu.FastCube;
 import net.minecraft.client.model.geom.ModelPart;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -15,9 +16,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * -Dmcopt.cpu.cube=true: ModelPart.Cube.compile transforms each distinct corner once (a box has 8) instead of each of its 24
- * polygon vertices, as Sodium's entity renderer does. The same Matrix4f.transformPosition call on the same corner values gives the
- * same floats, and the vertices go out in vanilla's order with vanilla's normals, UVs, colour, light and overlay: the output is
- * bit-identical.
+ * polygon vertices, as Sodium's entity renderer does, and an ENTITY BufferBuilder takes the whole box at once (FastCube). For any
+ * other consumer the vertices go out in vanilla's order with vanilla's normals, UVs, colour, light and overlay: the same
+ * Matrix4f.transformPosition call on the same corner values gives the same floats, so the output is bit-identical.
  */
 @Mixin(ModelPart.Cube.class)
 abstract class ModelCubeMixin {
@@ -28,49 +29,21 @@ abstract class ModelCubeMixin {
 	@Final
 	public ModelPart.Polygon[] polygons;
 
-	/** The distinct corners and each polygon vertex's corner, built on first use (final fields: safe to publish across threads). */
+	/** The box's fixed data, built on first use (final fields: safe to publish across threads). */
 	@Unique
-	private Corners mcopt$corners;
-
-	@Unique
-	private record Corners(float[] xyz, byte[] index) {
-		static Corners of(ModelPart.Polygon[] polygons) {
-			int total = 0;
-			for (ModelPart.Polygon p : polygons) total += p.vertices().length;
-			float[] xyz = new float[total * 3];
-			byte[] index = new byte[total];
-			int n = 0, k = 0;
-			for (ModelPart.Polygon p : polygons) {
-				for (ModelPart.Vertex v : p.vertices()) {
-					float x = v.worldX(), y = v.worldY(), z = v.worldZ();
-					int found = -1;
-					for (int c = 0; c < n; c++) {
-						if (Float.floatToRawIntBits(xyz[c * 3]) == Float.floatToRawIntBits(x) && Float.floatToRawIntBits(xyz[c * 3 + 1]) == Float.floatToRawIntBits(y)
-							&& Float.floatToRawIntBits(xyz[c * 3 + 2]) == Float.floatToRawIntBits(z)) {
-							found = c;
-							break;
-						}
-					}
-					if (found < 0) {
-						found = n++;
-						xyz[found * 3] = x;
-						xyz[found * 3 + 1] = y;
-						xyz[found * 3 + 2] = z;
-					}
-					index[k++] = (byte) found;
-				}
-			}
-			return new Corners(java.util.Arrays.copyOf(xyz, n * 3), index);
-		}
-	}
+	private FastCube.Shape mcopt$shape;
 
 	@Inject(method = "compile", at = @At("HEAD"), cancellable = true)
 	private void mcopt$compile(PoseStack.Pose pose, VertexConsumer builder, int lightCoords, int overlayCoords, int color, CallbackInfo ci) {
-		Corners corners = this.mcopt$corners;
-		if (corners == null) this.mcopt$corners = corners = Corners.of(this.polygons);
-		float[] xyz = corners.xyz;
-		if (xyz.length > 72) return; // (more than 24 distinct corners: not a box; vanilla's loop)
-		byte[] index = corners.index;
+		FastCube.Shape shape = this.mcopt$shape;
+		if (shape == null) this.mcopt$shape = shape = new FastCube.Shape(this.polygons);
+		if (!shape.box()) return; // (not a box; vanilla's loop)
+		if (builder instanceof FastCube.Sink sink && sink.mcopt$cube(shape, pose, lightCoords, overlayCoords, color)) {
+			ci.cancel();
+			return;
+		}
+		float[] xyz = shape.xyz;
+		byte[] index = shape.corner;
 		Matrix4f matrix = pose.pose();
 		Vector3f v = new Vector3f();
 		float[] t = MCOPT$SCRATCH.get();
