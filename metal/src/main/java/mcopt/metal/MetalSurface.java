@@ -63,13 +63,13 @@ final class MetalSurface implements GpuSurfaceBackend {
 	@Override
 	public void blitFromTexture(CommandEncoderBackend commandEncoder, GpuTextureView textureView) {
 		if (this.paced && !Native.pace(PACE_MARGIN_S)) return;
-		if (MetalEncoder.PRESENT_ACQUIRE) {
+		if (MetalEncoder.PRESENT_ACQUIRE && this.paced) {
 			this.encoder.presentAcquire(this.layer, textureView); // no nextDrawable here: the present side acquires it
 			return;
 		}
 		long drawable = Native.layerNext(this.layer);
 		if (drawable == 0) return; // no drawable (window hidden): skip the frame's present
-		this.encoder.presentTexture(drawable, textureView);
+		this.encoder.presentTexture(drawable, textureView, MetalEncoder.PRESENT_QUEUE && this.paced);
 		this.encoder.afterGpuFinishes(() -> Native.release(drawable));
 	}
 

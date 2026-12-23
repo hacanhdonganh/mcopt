@@ -646,11 +646,12 @@ final class MetalEncoder implements CommandEncoderBackend {
 		Native.presentQueuedAcquire(this.enc, layer, ((MetalTexture.View) view).handle);
 	}
 
-	void presentTexture(long drawable, GpuTextureView view) {
+	/** queued: on the present queue (PRESENT_QUEUE; paced frames only, with vsync every frame has to reach the screen and waits for it anyway). */
+	void presentTexture(long drawable, GpuTextureView view, boolean queued) {
 		this.presentedThisSubmit = true;
 		this.flushClear(view.texture());
 		this.read(view.texture());
-		if (PRESENT_QUEUE) {
+		if (queued) {
 			// the frame's command buffer only fills a staging slot; the present goes out on a second queue after the commit
 			Native.presentQueued(this.enc, drawable, ((MetalTexture.View) view).handle);  // (0: slot still being read, the present skipped)
 		} else {
