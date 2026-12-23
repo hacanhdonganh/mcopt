@@ -121,7 +121,7 @@ final class MetalEncoder implements CommandEncoderBackend {
 	}
 
 	/** True when no recorded or in-flight GPU work touches b, so the CPU may read and write it right now. */
-	private boolean idle(MetalBuffer b) {
+	boolean idle(MetalBuffer b) {
 		return b.lastUse <= this.completedIndex;
 	}
 

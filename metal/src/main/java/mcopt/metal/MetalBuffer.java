@@ -48,6 +48,11 @@ class MetalBuffer extends BaseGpuBuffer {
 		}
 	}
 
+	/** The address the CPU may write now, with no command recorded or running that uses this buffer; 0: not now. */
+	long idleAddress() {
+		return this.closed || !this.encoder.idle(this) ? 0 : this.address;
+	}
+
 	/**
 	 * Moves this buffer onto other memory, for a write replacing all of it while the GPU may still read the old contents:
 	 * commands encoded before keep reading those, and the old memory is reused once this submit is done with it. False for

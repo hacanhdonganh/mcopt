@@ -82,6 +82,11 @@ public final class MetalBridge {
 		return ((MetalEncoder) encoder).use(buffer).handle;
 	}
 
+	/** buffer's memory if the CPU may write it now (ours, and no command recorded or running uses it), else 0. */
+	public static long idleAddress(GpuBuffer buffer) {
+		return buffer instanceof MetalBuffer b ? b.idleAddress() : 0;
+	}
+
 	/** CPU address of buffer's current memory (0 for GPU-only storage), for reading what the CPU last wrote into it. */
 	public static long bufferAddress(GpuBuffer buffer) {
 		return ((MetalBuffer) buffer).address;
