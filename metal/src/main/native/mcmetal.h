@@ -54,6 +54,11 @@ typedef struct {
 	// whether anything in it wrote depth since (a pipeline whose depth state writes, an in-place depth clear)
 	int tlDepthCleared, tlDepthWritten;
 	float tlDepthClearValue;
+	// What mc_r_pipeline last set in `render` (stKnown 0: unknown, someone else set state or the encoder is new): most pipeline switches
+	// change only the pipeline.
+	int stKnown, stCull, stWireframe;
+	id stPso, stDepth;  // compared by identity only
+	float stBiasConstant, stBiasSlope;
 } Enc;
 
 id<MTLCommandBuffer> mc_pre(Enc *enc);

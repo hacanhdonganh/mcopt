@@ -36,6 +36,7 @@ final class OwnNative {
 	private static final MethodHandle QUADS_PRE = fn("mco_quads_pre", false, null, JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_LONG,
 		JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_LONG);
 	private static final MethodHandle HIZ_TILED = fn("mco_set_hiz_tiled", false, null, JAVA_INT);
+	private static final MethodHandle BUFFER_MAPPED = fn("mco_buffer_mapped", false, JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_INT);
 	private static final MethodHandle SPLIT = fn("mco_split", false, JAVA_INT, JAVA_LONG, JAVA_LONG);
 	private static final MethodHandle FRAG_OCC = fn("mco_frag_occ", false, JAVA_INT, JAVA_LONG, JAVA_LONG);
 	private static final MethodHandle FRAG_MASKS = fn("mco_frag_masks", false, null, JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_INT);
@@ -79,6 +80,19 @@ final class OwnNative {
 			}
 			if (own == 0) throw new IllegalStateException(MemoryUtil.memUTF8(err));
 			return own;
+		}
+	}
+
+	/** As buffer(size, 1) for a large one made while frames are drawn: its pages made and wired here (resting pauseUs per MB), not by the next commit. Any thread. */
+	static long mappedBuffer(long ctx, long size, int pauseUs) {
+		try {
+			long b = (long) BUFFER_MAPPED.invokeExact(ctx, size, pauseUs);
+			if (b == 0) return buffer(ctx, size, 1);
+			LIVE.put(b, size);
+			LIVE_BYTES.addAndGet(size);
+			return b;
+		} catch (Throwable t) {
+			throw rethrow(t);
 		}
 	}
 

@@ -38,6 +38,8 @@ final class MetalPipeline implements BackendRenderPipeline {
 	final long handleWithDepth;
 	final long noDepthState;
 	final List<CreateInfo.Uniform> uniforms;
+	/** The stages whose translated source has uniform i in its signature: bit 0 vertex, bit 1 fragment. */
+	final byte[] stages;
 	final boolean cull;
 	final boolean wireframe;
 	final float depthBiasConstant;
@@ -47,7 +49,7 @@ final class MetalPipeline implements BackendRenderPipeline {
 	private final MetalEncoder encoder;
 	private boolean closed;
 
-	private MetalPipeline(MetalEncoder encoder, long handle, long depthState, long handleWithDepth, long noDepthState, CreateInfo info) {
+	private MetalPipeline(MetalEncoder encoder, long handle, long depthState, long handleWithDepth, long noDepthState, CreateInfo info, byte[] stages) {
 		this.encoder = encoder;
 		this.handle = handle;
 		this.depthState = depthState;
@@ -55,6 +57,7 @@ final class MetalPipeline implements BackendRenderPipeline {
 		this.noDepthState = noDepthState;
 		this.name = info.name();
 		this.uniforms = info.uniforms();
+		this.stages = stages;
 		this.cull = info.cull();
 		this.wireframe = info.polygonMode() == PolygonMode.WIREFRAME;
 		DepthStencilState depth = info.depthStencilState();
@@ -106,7 +109,9 @@ final class MetalPipeline implements BackendRenderPipeline {
 				if (withDepth == 0) throw new IllegalStateException(info.name() + ": " + MemoryUtil.memUTF8(err));
 				noDepth = Native.depthStateNew(ctx, 7, 0);
 			}
-			return new MetalPipeline(encoder, handle, depthState, withDepth, noDepth, info);
+			byte[] stages = new byte[info.uniforms().size()];
+			for (int i = 0; i < stages.length; i++) stages[i] = (byte) ((uses(v.msl, i) ? 1 : 0) | (uses(f.msl, i) ? 2 : 0));
+			return new MetalPipeline(encoder, handle, depthState, withDepth, noDepth, info, stages);
 		} finally {
 			if (vlib != 0) Native.release(vlib);
 			if (flib != 0) Native.release(flib);
@@ -118,6 +123,10 @@ final class MetalPipeline implements BackendRenderPipeline {
 				stateNs += t3 - t2;
 			}
 		}
+	}
+
+	private static boolean uses(String msl, int slot) {
+		return msl.contains("[[buffer(" + slot + ")]]") || msl.contains("[[texture(" + slot + ")]]") || msl.contains("[[sampler(" + slot + ")]]");
 	}
 
 	private static long library(long ctx, String msl, long err) {

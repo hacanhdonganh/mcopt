@@ -200,6 +200,8 @@ public final class OwnTerrain {
 	// ---- the arena: quads, written by the meshing workers ----
 	private final ReentrantReadWriteLock arenaLock = new ReentrantReadWriteLock();
 	private volatile long arenaBuffer, arenaAddress;
+	/** While growArena copies without the lock: {start, units} of every allocation since, to copy again. */
+	private volatile java.util.@Nullable Queue<long[]> growLog;
 	/** Physical units reserved; logical OwnAlloc capacity still grows on its original schedule. Guarded by arenaLock. */
 	private int arenaPhysicalUnits;
 	private final OwnAlloc quadAlloc;
@@ -431,7 +433,7 @@ public final class OwnTerrain {
 		int gpuCores = mcopt.metal.Profile.gpuCores();
 		boolean preSize = OwnArenaSizing.preSizeEnabled(preSizeRequested, gpuCores, preSizeMaxCores);
 		int reserve = OwnArenaSizing.reserveUnits(preSize, rd, COMPACT);
-		this.arenaPhysicalUnits = reserve == OwnArenaSizing.LOGICAL_INITIAL_UNITS ? quads : Math.max(quads, reserve);
+		this.arenaPhysicalUnits = Math.max(reserve == OwnArenaSizing.LOGICAL_INITIAL_UNITS ? quads : Math.max(quads, reserve), OwnArenaSizing.remembered(ARENA_QUAD));
 		this.arenaBuffer = OwnNative.buffer(this.ctx, (long) this.arenaPhysicalUnits * ARENA_QUAD, true);
 		if (preSizeRequested) System.out.println("mcopt-own arena preSize: " + (preSize ? "on" : "off") + " gpuCores=" + gpuCores + " maxGpuCores=" + preSizeMaxCores
 			+ " rd=" + rd + " effectiveRd=" + Minecraft.getInstance().options.getEffectiveRenderDistance()
@@ -701,12 +703,33 @@ public final class OwnTerrain {
 			int start;
 			synchronized (this.quadAlloc) {
 				start = this.quadAlloc.alloc(n);
+				if (arenaLow(this.quadAlloc) && !this.growing) {
+					this.growing = true;
+					ARENA_GROWER.execute(() -> this.growArena(0));
+				}
 			}
-			if (start >= 0) return start;
+			if (start >= 0) {
+				java.util.Queue<long[]> log = this.growLog;
+				if (log != null) log.add(new long[] {start, n});
+				return start;
+			}
 			this.arenaLock.readLock().unlock();
 			this.growArena(n);
 		}
 	}
+
+	/** Under an eighth of the arena free: grown in the background from here on, so that no mesh, and not the render thread, waits for it. */
+	private static boolean arenaLow(OwnAlloc a) {
+		return a.used() > a.capacity() / 8L * 7 && a.capacity() * 2L * ARENA_QUAD <= 2L << 30;
+	}
+
+	private static final java.util.concurrent.ExecutorService ARENA_GROWER = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+		Thread t = new Thread(r, "mcopt-arena");
+		t.setDaemon(true);
+		return t;
+	});
+	/** An ARENA_GROWER task is queued or running. Guarded by quadAlloc. */
+	private boolean growing;
 
 	/** Units of the arena holding a quad order of n quads (u32 each). */
 	private static int permUnits(int n) {
@@ -975,20 +998,29 @@ public final class OwnTerrain {
 	}
 
 	/**
-	 * Grows the arena to fit need more units. A growth past the physical reservation copies the arena into a new buffer, under the
-	 * write lock: the meshing workers storing quads and the render thread (beginFrame0's exactPos sync) wait for it. The new buffer is
-	 * made and the pages the copy will write faulted in before the lock is taken (into fresh pages the copy took ~3x as long on the
-	 * M2 Pro: 512 MB 46 ms, 16 ms into faulted ones), so what they wait for is the copy alone. Same contents, same sizes as before.
+	 * Grows the arena to fit need more units (0: ahead of need, when arenaLow). A growth past the physical reservation copies the arena
+	 * into a new buffer. The meshing workers storing quads and the render thread (beginFrame0's exactPos sync, then the commit of the first frame that draws from the new
+	 * buffer) must not wait for that, so this thread makes the new buffer's pages, has them wired for the GPU and copies without the
+	 * write lock: every write to the arena goes to units its writer just allocated (allocLocked, which logs them meanwhile), or is the
+	 * exactPos table, written whole again at a new address. Under the lock only the logged units are copied again. Same contents.
 	 */
 	private void growArena(int need) {
+		try {
+			this.growArena0(need);
+		} finally {
+			if (need == 0) {
+				synchronized (this.quadAlloc) {
+					this.growing = false;
+				}
+			}
+		}
+	}
+
+	private void growArena0(int need) {
 		synchronized (this.growLock) {
 			int cap, physical;
 			synchronized (this.quadAlloc) {
-				int s = this.quadAlloc.alloc(need);
-				if (s >= 0) {
-					this.quadAlloc.free(s, need);  // someone grew it already
-					return;
-				}
+				if (this.fits(need)) return;  // someone grew it already
 				cap = this.quadAlloc.capacity();
 			}
 			this.arenaLock.readLock().lock();
@@ -1001,18 +1033,16 @@ public final class OwnTerrain {
 			if (newCap * ARENA_QUAD > (3L << 30)) throw new IllegalStateException("mcopt-own: arena over 3 GB");
 			long prepared = 0;
 			if (newCap > physical) {
-				prepared = OwnNative.buffer(this.ctx, newCap * ARENA_QUAD, true);
-				long address = OwnNative.contents(prepared);
-				for (long o = 0, n = (long) cap * ARENA_QUAD; o < n; o += 16384) RawMem.putByte(address + o, (byte) 0);  // (fresh pages are zero)
+				prepared = OwnNative.mappedBuffer(this.ctx, newCap * ARENA_QUAD, need == 0 ? 500 : 0);
+				this.arenaLock.writeLock().lock();  // (every writer that allocated before the log is done)
+				this.growLog = new java.util.concurrent.ConcurrentLinkedQueue<>();
+				this.arenaLock.writeLock().unlock();
+				MemoryUtil.memCopy(this.arenaAddress, OwnNative.contents(prepared), (long) cap * ARENA_QUAD);
 			}
 			this.arenaLock.writeLock().lock();
 			try {
 				synchronized (this.quadAlloc) {
-					int s = this.quadAlloc.alloc(need);
-					if (s >= 0) {
-						this.quadAlloc.free(s, need);  // (room after all: units freed meanwhile)
-						return;
-					}
+					if (need > 0 && this.fits(need)) return;  // (room after all: units freed meanwhile)
 					if (this.quadAlloc.capacity() != cap) return;  // (only a grower changes it, and growers hold growLock: not expected)
 				}
 				if (newCap <= this.arenaPhysicalUnits) {
@@ -1022,10 +1052,10 @@ public final class OwnTerrain {
 					}
 					return;
 				}
-				long buffer = prepared != 0 ? prepared : OwnNative.buffer(this.ctx, newCap * ARENA_QUAD, true);
+				long buffer = prepared;  // (made above: only a grower or renewArena, which hold growLock, change arenaPhysicalUnits or the arena)
 				prepared = 0;
 				long address = OwnNative.contents(buffer);
-				MemoryUtil.memCopy(this.arenaAddress, address, (long) cap * ARENA_QUAD);
+				for (long[] w : this.growLog) MemoryUtil.memCopy(this.arenaAddress + w[0] * ARENA_QUAD, address + w[0] * ARENA_QUAD, w[1] * ARENA_QUAD);
 				this.releaseQueue.add(this.arenaBuffer);
 				this.arenaAddress = address;
 				this.arenaBuffer = buffer;
@@ -1035,10 +1065,19 @@ public final class OwnTerrain {
 				}
 				System.out.println("mcopt-own: arena grown to " + newCap * ARENA_QUAD / (1 << 20) + " MB");
 			} finally {
+				this.growLog = null;
 				this.arenaLock.writeLock().unlock();
 				if (prepared != 0) OwnNative.release(prepared);  // (never bound: released at once)
 			}
 		}
+	}
+
+	/** Whether need more units fit (0: whether there is still an eighth free). quadAlloc's monitor held. */
+	private boolean fits(int need) {
+		if (need == 0) return !arenaLow(this.quadAlloc);
+		int s = this.quadAlloc.alloc(need);
+		if (s >= 0) this.quadAlloc.free(s, need);
+		return s >= 0;
 	}
 
 	/** A section's mesh became m (RenderSection.setSectionMesh). */
@@ -1068,6 +1107,7 @@ public final class OwnTerrain {
 		synchronized (this.quadAlloc) {
 			usedBefore = this.quadAlloc.used();
 			capBefore = this.quadAlloc.capacity();
+			OwnArenaSizing.used(this.quadAlloc.takePeak());
 		}
 		int meshesBefore = this.meshes.size();
 		MetalBridge.waitIdle(this.encoder);
@@ -1098,6 +1138,12 @@ public final class OwnTerrain {
 	 * A new shared buffer's pages are only made resident as the next level's sections are written. False (kept) if any unit is live.
 	 */
 	private boolean renewArena() {
+		synchronized (this.growLock) {  // (a growth copies from the old buffer without arenaLock)
+			return this.renewArenaLocked();
+		}
+	}
+
+	private boolean renewArenaLocked() {
 		this.arenaLock.writeLock().lock();
 		try {
 			synchronized (this.quadAlloc) {
@@ -1170,7 +1216,7 @@ public final class OwnTerrain {
 		this.frame++;
 		for (Long b; (b = this.releaseQueue.poll()) != null; ) {
 			long handle = b;
-			this.later(() -> OwnNative.release(handle));
+			this.later(() -> ARENA_GROWER.execute(() -> OwnNative.release(handle)));  // (unmapping hundreds of MB takes its time)
 		}
 		while (!this.deferred.isEmpty() && (long) this.deferred.peekFirst()[0] <= this.frame - FRAMES) ((Runnable) this.deferred.pollFirst()[1]).run();
 		int k = (int) (this.frame % FRAMES);

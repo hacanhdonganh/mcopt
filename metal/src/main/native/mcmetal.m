@@ -618,6 +618,7 @@ static void foldDepthClear(Enc *enc, float depthValue, int width, int height) {
 		struct { float color[4]; float depth; float pad[3]; } c = {{0}, depthValue, {0}};
 		[enc->render setRenderPipelineState:pso];
 		[enc->render setDepthStencilState:ctx->depthWrite];
+		enc->stKnown = 0;
 		[enc->render setCullMode:MTLCullModeNone];
 		[enc->render setTriangleFillMode:MTLTriangleFillModeFill];
 		[enc->render setDepthBias:0 slopeScale:0 clamp:0];
@@ -661,6 +662,7 @@ void mc_r_clear_rect(Enc *enc, int clearColor, float r, float g, float b, float 
 		if (clearDepth) enc->tlDepthWritten = 1;
 		[enc->render setRenderPipelineState:pso];
 		[enc->render setDepthStencilState:clearDepth ? ctx->depthWrite : ctx->depthKeep];
+		enc->stKnown = 0;
 		[enc->render setCullMode:MTLCullModeNone];
 		[enc->render setTriangleFillMode:MTLTriangleFillModeFill];
 		[enc->render setDepthBias:0 slopeScale:0 clamp:0];
@@ -675,6 +677,7 @@ void mc_r_clear_rect(Enc *enc, int clearColor, float r, float g, float b, float 
 // Opens `render` on rp at enc's viewport size.
 static void openRender(Enc *enc, MTLRenderPassDescriptor *rp) {
 	enc->render = [[cmd(enc) renderCommandEncoderWithDescriptor:rp] retain];
+	enc->stKnown = 0;
 	[enc->render setViewport:(MTLViewport) {0, 0, enc->width, enc->height, 0, 1}];
 	[enc->render setFrontFacingWinding:MTLWindingClockwise];  // vertex Y is flipped to keep GL/Vulkan row order, which mirrors winding too
 	enc->tlDepthCleared = rp.depthAttachment.texture && rp.depthAttachment.loadAction == MTLLoadActionClear;
@@ -864,18 +867,32 @@ void mc_render_drop_depth(Enc *enc) {
 void mc_r_pipeline(Enc *enc, id<MTLRenderPipelineState> pso, id<MTLDepthStencilState> depth, int cull, int wireframe,
 	float biasConstant, float biasSlope, int primitive) {
 	id<MTLRenderCommandEncoder> r = enc->render;
-	[r setRenderPipelineState:pso];
-	if (depth) [r setDepthStencilState:depth];
-	if (depth && depth.label.length) enc->tlDepthWritten = 1;  // (a writing depth state: mc_depth_state_new labels it)
-	[r setCullMode:cull ? MTLCullModeBack : MTLCullModeNone];
-	[r setTriangleFillMode:wireframe ? MTLTriangleFillModeLines : MTLTriangleFillModeFill];
-	[r setDepthBias:biasConstant slopeScale:biasSlope clamp:0];
+	int known = enc->stKnown;
+	if (!known || pso != enc->stPso) [r setRenderPipelineState:pso];
+	if (depth && (!known || depth != enc->stDepth)) {
+		[r setDepthStencilState:depth];
+		if (depth.label.length) enc->tlDepthWritten = 1;  // (a writing depth state: mc_depth_state_new labels it)
+		enc->stDepth = depth;
+	} else if (!known) {
+		enc->stDepth = nil;
+	}
+	if (!known || cull != enc->stCull) [r setCullMode:cull ? MTLCullModeBack : MTLCullModeNone];
+	if (!known || wireframe != enc->stWireframe) [r setTriangleFillMode:wireframe ? MTLTriangleFillModeLines : MTLTriangleFillModeFill];
+	if (!known || biasConstant != enc->stBiasConstant || biasSlope != enc->stBiasSlope) [r setDepthBias:biasConstant slopeScale:biasSlope clamp:0];
+	enc->stPso = pso;
+	enc->stCull = cull;
+	enc->stWireframe = wireframe;
+	enc->stBiasConstant = biasConstant;
+	enc->stBiasSlope = biasSlope;
+	enc->stKnown = 1;
 	enc->primitive = (MTLPrimitiveType) primitive;
 }
 
+// index: the slot, and the stages to bind from bit 8 (1 vertex, 2 fragment).
 void mc_r_buffer(Enc *enc, int index, id<MTLBuffer> buffer, uint64_t offset) {
-	[enc->render setVertexBuffer:buffer offset:offset atIndex:index];
-	[enc->render setFragmentBuffer:buffer offset:offset atIndex:index];
+	int stages = index >> 8, slot = index & 0xff;
+	if (stages & 1) [enc->render setVertexBuffer:buffer offset:offset atIndex:slot];
+	if (stages & 2) [enc->render setFragmentBuffer:buffer offset:offset atIndex:slot];
 }
 
 void mc_r_vertex_buffer(Enc *enc, int index, id<MTLBuffer> buffer, uint64_t offset) {
@@ -898,12 +915,15 @@ void mc_r_bytes(Enc *enc, int index, const void *bytes, int length) {
 	[enc->render setFragmentBytes:bytes length:length atIndex:index];
 }
 
-void mc_r_texture(Enc *enc, int index, id<MTLTexture> texture, id<MTLSamplerState> sampler) {
-	[enc->render setVertexTexture:texture atIndex:index];
-	[enc->render setFragmentTexture:texture atIndex:index];
-	if (sampler) {
-		[enc->render setVertexSamplerState:sampler atIndex:index];
-		[enc->render setFragmentSamplerState:sampler atIndex:index];
+void mc_r_texture(Enc *enc, int index, id<MTLTexture> texture, id<MTLSamplerState> sampler) {  // (index: as mc_r_buffer's)
+	int stages = index >> 8, slot = index & 0xff;
+	if (stages & 1) {
+		[enc->render setVertexTexture:texture atIndex:slot];
+		if (sampler) [enc->render setVertexSamplerState:sampler atIndex:slot];
+	}
+	if (stages & 2) {
+		[enc->render setFragmentTexture:texture atIndex:slot];
+		if (sampler) [enc->render setFragmentSamplerState:sampler atIndex:slot];
 	}
 }
 
@@ -928,6 +948,7 @@ static void drawFan(Enc *enc, int firstVertex, int vertexCount, int instances, i
 }
 
 void mc_r_draw(Enc *enc, int vertexCount, int instances, int firstVertex, int firstInstance) {
+	if (vertexCount <= 0) return;
 	if (enc->primitive == FAN_PRIMITIVE) {
 		drawFan(enc, firstVertex, vertexCount, instances, firstInstance);
 		return;
@@ -936,6 +957,7 @@ void mc_r_draw(Enc *enc, int vertexCount, int instances, int firstVertex, int fi
 }
 
 void mc_r_draw_indexed(Enc *enc, int indexCount, int instances, int firstIndex, int baseVertex, int firstInstance) {
+	if (indexCount <= 0) return;  // (the game issues empty draws; Metal does not allow them)
 	// Indexed fans only come with the game's sequential index buffer, so index i is vertex i.
 	if (enc->primitive == FAN_PRIMITIVE) {
 		drawFan(enc, baseVertex + firstIndex, indexCount, instances, firstInstance);
@@ -1178,7 +1200,7 @@ void mc_present(Enc *enc, id<CAMetalDrawable> drawable, id<MTLTexture> src) {
 	}
 }
 
-// ---- present off the frame's command buffer (opt-in: -Dmcopt.metal.presentQueue) ----
+// ---- present off the frame's command buffer (-Dmcopt.metal.presentQueue, vsync off) ----
 // Idea: ByteV0rtex, noahdunnagan/mcopt#2. mc_present encodes the drawable's draw and presentDrawable into the frame's own
 // command buffer, so the frame's completion, which the render thread waits on (MAX_IN_FLIGHT retire, the uniform ring's
 // fences), is tied to the drawable. Here the frame's command buffer only copies the finished image into a staging slot and

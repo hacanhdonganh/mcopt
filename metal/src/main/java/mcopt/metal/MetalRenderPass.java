@@ -24,6 +24,8 @@ import org.lwjgl.system.MemoryUtil;
 /**
  * Uniforms are bound lazily at the next draw, and only when the slot's content actually changed: the frontend re-sends
  * every uniform on each pipeline switch, but Metal's argument slots survive pipeline changes, so most of that is a no-op.
+ * Only the stages that read a uniform get it: a texture an earlier pass drew, bound to the vertex stage too, would keep this
+ * pass's vertex work waiting for that pass's fragments.
  */
 final class MetalRenderPass implements RenderPassBackend {
 	private static final int MAX_UNIFORMS = MetalConst.PUSH_CONSTANTS_INDEX;
@@ -35,6 +37,8 @@ final class MetalRenderPass implements RenderPassBackend {
 	private @Nullable MetalPipeline pipeline;
 	private final Object[] pending = new Object[MAX_UNIFORMS];
 	private final Object[] bound = new Object[MAX_UNIFORMS];
+	/** The stages bound[i] is set in. */
+	private final int[] boundStages = new int[MAX_UNIFORMS];
 	private int dirtyUpTo;
 	/** Metal draw calls issued, multi-draws counted per element, and indices drawn (terrain multi-draws only counted while tracing); for the trace. */
 	int draws;
@@ -220,9 +224,15 @@ final class MetalRenderPass implements RenderPassBackend {
 		for (int i = 0; i < this.dirtyUpTo && i < uniforms.size(); i++) {
 			Object value = this.pending[i];
 			if (value == null) throw new IllegalStateException("Missing uniform " + uniforms.get(i).name());
-			if (value.equals(this.bound[i])) continue;
-			this.bound[i] = value;
-			this.bindUniform(uniforms.get(i), i, value);
+			int stages = this.pipeline.stages[i];
+			if (value.equals(this.bound[i])) {
+				stages &= ~this.boundStages[i];
+				this.boundStages[i] |= stages;
+			} else {
+				this.bound[i] = value;
+				this.boundStages[i] = stages;
+			}
+			if (stages != 0) this.bindUniform(uniforms.get(i), i | stages << 8, value);
 		}
 		this.dirtyUpTo = 0;
 	}
@@ -238,8 +248,8 @@ final class MetalRenderPass implements RenderPassBackend {
 		return false;
 	}
 
-	private void bindUniform(CreateInfo.Uniform uniform, int index, Object value) {
-		int i = index;
+	/** i: the slot, and the stages (MetalPipeline.stages) from bit 8. */
+	private void bindUniform(CreateInfo.Uniform uniform, int i, Object value) {
 		switch (uniform.type()) {
 			case UNIFORM_BUFFER -> {
 				GpuBufferSlice slice = (GpuBufferSlice) value;

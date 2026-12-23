@@ -12,7 +12,7 @@ final class OwnAlloc {
 	private final TreeMap<Integer, Integer> byStart = new TreeMap<>();
 	private final TreeSet<Long> bySize = new TreeSet<>();
 	private int capacity;
-	private long used;
+	private long used, peak;
 
 	OwnAlloc(int capacity) {
 		this.capacity = capacity;
@@ -27,6 +27,13 @@ final class OwnAlloc {
 		return this.used;
 	}
 
+	/** The most units in use since the last call. */
+	long takePeak() {
+		long p = this.peak;
+		this.peak = this.used;
+		return p;
+	}
+
 	/** Start of a free range of n units, or -1 when none is big enough. */
 	int alloc(int n) {
 		Long fit = this.bySize.ceiling((long) n << 32);
@@ -35,6 +42,7 @@ final class OwnAlloc {
 		this.removeFree(start, size);
 		if (size > n) this.addFree(start + n, size - n);
 		this.used += n;
+		if (this.used > this.peak) this.peak = this.used;
 		return start;
 	}
 

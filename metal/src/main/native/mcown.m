@@ -1,6 +1,7 @@
 // Our own near terrain (mcopt.metal.own, -Dmcopt.own=true): its library, the per-frame cull (a compute pass in the pre command
 // buffer) and the two instanced indirect draws (solid, cutout) into the level's open render encoder.
 // Only called with -Dmcopt.own; the backend's own paths never reach it.
+#include <sys/mman.h>
 #import "mcmetal.h"
 #include <string.h>
 
@@ -239,6 +240,40 @@ id<MTLBuffer> mco_buffer(Ctx *ctx, uint64_t size, int shared) {
 		options:shared == 2 ? MTLResourceStorageModeShared : shared ? MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked
 		: MTLResourceStorageModePrivate];
 	mc_res_add(b);
+	return b;
+}
+
+// A large shared untracked buffer whose pages all exist (zero) and are wired for the GPU, made without holding up the render thread. Any
+// thread. The pages: ordinary memory, faulted in here, then wrapped (in a buffer Metal allocates the first touch of each page holds a lock
+// every commit in the process needs, 50 ms for 256 MB with the game running); pauseUs: rests that long after each MB, when nobody waits
+// for the buffer (in one go they still held up frames, worst 14-20 ms against under 10). The wiring: the commit of a residency set waits
+// until its new members are resident, so the buffer joins the common set, which the render thread commits, only once a set of its own has
+// made it so (else that commit took up to 80 ms).
+id<MTLBuffer> mco_buffer_mapped(Ctx *ctx, uint64_t size, int pauseUs) {
+	size = (size + 16383) & ~(uint64_t) 16383;
+	char *m = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	if (m == MAP_FAILED) return nil;
+	for (uint64_t o = 0; o < size; o += 16384) {
+		((volatile char *) m)[o] = 0;
+		if (pauseUs > 0 && !(o & ((1 << 20) - 1))) usleep((useconds_t) pauseUs);
+	}
+	id<MTLBuffer> b = [ctx->device newBufferWithBytesNoCopy:m length:size options:MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked
+		deallocator:^(void *p, NSUInteger n) { munmap(p, n); }];
+	if (!b) {
+		munmap(m, size);
+		return nil;
+	}
+	@autoreleasepool {
+		id<MTLResidencySet> own = [[ctx->device newResidencySetWithDescriptor:[[MTLResidencySetDescriptor new] autorelease] error:nil] autorelease];
+		[own addAllocation:b];
+		[own commit];
+		[own requestResidency];
+		mc_res_add(b);
+		mc_res_flush();
+		[own endResidency];
+		[own removeAllAllocations];
+		[own commit];
+	}
 	return b;
 }
 
@@ -642,6 +677,7 @@ int mco_draw(Own *w, Enc *enc, int cutout, const void *frame, int frameLength, i
 	}
 	if (!pso) return -1;
 	int mesh = (cutout & (1 << 21)) != 0;
+	enc->stKnown = 0;
 	if (bound) {
 		if (pso != w->lastPso) [r setRenderPipelineState:pso];
 		w->lastPso = pso;
