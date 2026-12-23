@@ -5,7 +5,9 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.util.ARGB;
+import org.joml.Math;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 
 /**
@@ -96,7 +98,7 @@ public final class FastCube {
 
 	/** BufferBuilder.normalIntValue. */
 	private static int normalByte(float c) {
-		return (int) (Math.clamp(c, -1.0F, 1.0F) * 127.0F) & 0xFF;
+		return (int) (java.lang.Math.clamp(c, -1.0F, 1.0F) * 127.0F) & 0xFF;
 	}
 
 	/** The box's vertices at p, 36 bytes each: position, colour, uv, overlay, light, three normal bytes and the padding byte. */
@@ -106,10 +108,21 @@ public final class FastCube {
 		float[] xyz = shape.xyz, normals = shape.normals;
 		Matrix4f matrix = pose.pose();
 		long rgba = (long) ARGB.toABGR(color) << 32, overlayLight = overlayCoords & 0xFFFFFFFFL | (long) lightCoords << 32;
-		for (int c = 0, i = 0; c < xyz.length; c += 3, i++) {
-			matrix.transformPosition(xyz[c], xyz[c + 1], xyz[c + 2], v);
-			xy[i] = pack(v.x, v.y);
-			z[i] = Float.floatToRawIntBits(v.z) & 0xFFFFFFFFL | rgba;
+		if ((matrix.properties() & (Matrix4fc.PROPERTY_IDENTITY | Matrix4fc.PROPERTY_TRANSLATION)) == 0) {
+			// (Matrix4f.transformPosition's general case, the matrix read once for the box: the same fma chain on the same values)
+			float m00 = matrix.m00(), m01 = matrix.m01(), m02 = matrix.m02(), m10 = matrix.m10(), m11 = matrix.m11(), m12 = matrix.m12();
+			float m20 = matrix.m20(), m21 = matrix.m21(), m22 = matrix.m22(), m30 = matrix.m30(), m31 = matrix.m31(), m32 = matrix.m32();
+			for (int c = 0, i = 0; c < xyz.length; c += 3, i++) {
+				float px = xyz[c], py = xyz[c + 1], pz = xyz[c + 2];
+				xy[i] = pack(Math.fma(m00, px, Math.fma(m10, py, Math.fma(m20, pz, m30))), Math.fma(m01, px, Math.fma(m11, py, Math.fma(m21, pz, m31))));
+				z[i] = Float.floatToRawIntBits(Math.fma(m02, px, Math.fma(m12, py, Math.fma(m22, pz, m32)))) & 0xFFFFFFFFL | rgba;
+			}
+		} else {
+			for (int c = 0, i = 0; c < xyz.length; c += 3, i++) {
+				matrix.transformPosition(xyz[c], xyz[c + 1], xyz[c + 2], v);
+				xy[i] = pack(v.x, v.y);
+				z[i] = Float.floatToRawIntBits(v.z) & 0xFFFFFFFFL | rgba;
+			}
 		}
 		byte[] corner = shape.corner, counts = shape.counts;
 		int k = 0;
