@@ -232,6 +232,13 @@ public final class VideoScreen extends OptionsSubScreen {
 			.withTooltip(v -> Tooltip.create(text("fluidCull.info", "Water and lava surfaces sealed under solid blocks, as in flooded"
 				+ " caves and ocean monuments, aren't drawn. Faster underwater; at a very shallow angle a gap can rarely show at the edge of such a surface.")))
 			.create(text("fluidCull", "Fluid culling"), (b, v) -> this.saveFlag(profile, "mcopt.cpu.fluidCull", v)), text("fluidCull", "Fluid culling"));
+		if (mcopt.metal.cpu.MinimapReuse.XAERO) {
+			boolean minimap = Boolean.parseBoolean(this.shown("mcopt.cpu.minimapReuse", profileDefault(profile, "mcopt.cpu.minimapReuse")));
+			list.restart(CycleButton.onOffBuilder(minimap)
+				.withTooltip(v -> Tooltip.create(text("minimapReuse.info", "Above 250 fps, Xaero's minimap isn't drawn again for every frame but"
+					+ " every 4 milliseconds. Faster; the map can be that much behind the world.")))
+				.create(text("minimapReuse", "Lighter minimap"), (b, v) -> this.saveFlag(profile, "mcopt.cpu.minimapReuse", v)), text("minimapReuse", "Lighter minimap"));
+		}
 		boolean fluidShape = Boolean.parseBoolean(this.shown("mcopt.cpu.fluidShape", profileDefault(profile, "mcopt.cpu.fluidShape")));
 		list.restart(CycleButton.onOffBuilder(fluidShape)
 			.withTooltip(v -> Tooltip.create(text("fluidShape.info", "A water surface next to waterlogged stairs, slabs or walls"
@@ -656,6 +663,7 @@ public final class VideoScreen extends OptionsSubScreen {
 			|| changed("mcopt.own.sphereFog", profileDefault(Profile.name(), "mcopt.own.sphereFog"))
 			|| changed("mcopt.cpu.fluidSmooth", profileDefault(Profile.name(), "mcopt.cpu.fluidSmooth"))
 			|| changed("mcopt.cpu.fluidCull", profileDefault(Profile.name(), "mcopt.cpu.fluidCull"))
+			|| changed("mcopt.cpu.minimapReuse", profileDefault(Profile.name(), "mcopt.cpu.minimapReuse"))
 			|| changed("mcopt.cpu.fluidShape", profileDefault(Profile.name(), "mcopt.cpu.fluidShape"))
 			|| changed("mcopt.cpu.noVignette", "false")
 			|| changed("mcopt.cpu.entitySort", profileDefault(Profile.name(), "mcopt.cpu.entitySort"))

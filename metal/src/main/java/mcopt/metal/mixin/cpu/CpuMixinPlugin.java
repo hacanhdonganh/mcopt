@@ -45,6 +45,7 @@ public final class CpuMixinPlugin implements IMixinConfigPlugin {
 		if (name.startsWith("AnimAll")) return Boolean.getBoolean("mcopt.cpu.animAll");
 		if (name.startsWith("FluidCull")) return Boolean.getBoolean("mcopt.cpu.fluidCull");
 		if (name.startsWith("FluidShape")) return Boolean.getBoolean("mcopt.cpu.fluidShape");
+		if (name.startsWith("MinimapReuse")) return mcopt.metal.cpu.MinimapReuse.ON;
 		if (name.startsWith("Text")) return Boolean.getBoolean("mcopt.cpu.text");
 		if (name.startsWith("MeshThreads")) return !System.getProperty("mcopt.cpu.meshThreads", "off").equals("off");
 		return false;
