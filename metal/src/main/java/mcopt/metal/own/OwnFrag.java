@@ -569,18 +569,12 @@ final class OwnFrag {
 	 * OwnTerrain's per-list capacity; fog: vanilla's fog uniform (render-distance fog start); nowMs, fadeMs: as the DrawFrame's.
 	 */
 	void cull(Config c, long f, int frameBytes, long table, long recs, long mask, int sectionCount, int listCap, GpuBufferSlice fog, int nowMs, int fadeMs,
-		int renderDistance, org.joml.Matrix4f clip) {
-		boolean swapped = PIPE && c.uocc || LISTS2 && !c.uocc;
+		int renderDistance, org.joml.Matrix4f clip, float reach) {
+		boolean swapped = PIPE && c.uocc || (LISTS2 || OwnCullKeep.ON) && !c.uocc;  // (cullKeep: only at a cull, so the frames that draw a set again are done)
 		if (swapped) this.swapSets();
 		int n = lists(c);
 		if (UOCC_AUTO > 0) {
-			if (this.argsLists != 0) {
-				long quads = 0;
-				for (int i = 0, m = Math.abs(this.argsLists); i < m; i++) {
-					quads += (RawMem.getInt(this.argsAddress + i * 20L) & 0xffffffffL) / 6 * (RawMem.getInt(this.argsAddress + i * 20L + 4) & 0xffffffffL);
-				}
-				autoSample(this.argsLists > 0, quads, swapped);
-			}
+			if (this.argsLists != 0) this.sampleArgs(swapped);
 			this.argsLists = c.uocc ? n : -n;
 		}
 		if (n > this.listCount || listCap != this.listCap) {
@@ -648,8 +642,7 @@ final class OwnFrag {
 		long fa = MetalBridge.bufferAddress(fog.buffer());
 		if (fa != 0) {
 			rdStart = RawMem.getFloat(fa + fog.offset() + 24);
-			// (only where the fog's end hides a surface whole: FogColor.a 1; with fog switched off the end is out of reach)
-			if (OwnTerrain.SPHERE_FOG && RawMem.getFloat(fa + fog.offset() + 12) >= 1) sphereEnd = Math.max(0, RawMem.getFloat(fa + fog.offset() + 28));
+			sphereEnd = sphereEnd(fa + fog.offset());
 		}
 		// tieClose: the rings for the cull (none yet: no published mesh has opaque units, so no components either)
 		long ring = TIE_CLOSE ? this.terrain.tieRing() : 0;
@@ -659,7 +652,7 @@ final class OwnFrag {
 		}
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			long g = stack.ncalloc(16, 1, FRAG_FRAME_BYTES);
-			RawMem.putFloat(g, rdStart);
+			RawMem.putFloat(g, rdStart - reach);
 			RawMem.putInt(g + 4, nowMs);
 			RawMem.putInt(g + 8, fadeMs);
 			RawMem.putInt(g + 12, (c.lean && fa != 0 ? 1 : 0) | (c.sizes ? 2 : 0) | (c.box ? 4 : 0) | (c.order == CUTFIRST ? 8 : 0) | (c.sort ? 16 : 0)
@@ -677,7 +670,7 @@ final class OwnFrag {
 			RawMem.putInt(g + 44, this.tCap);
 			RawMem.putFloat(g + 48, splitNear());
 			RawMem.putInt(g + 52, this.occVisCap);  // (FragFrame.recCap: bRedraw's marks follow occVis in its buffer)
-			RawMem.putFloat(g + 56, sphereEnd);
+			RawMem.putFloat(g + 56, sphereEnd > 0 ? sphereEnd + reach : 0);
 			MemoryUtil.memCopy(g, this.fragFrame, FRAG_FRAME_BYTES);  // (the unit test reads it at draw time)
 			// a1Exact: the cull writes A1's exact-count draws (mode 1)
 			// (not with tight: its vertex path reads the list as records; not with cutfirst's reversed solid order)
@@ -725,6 +718,26 @@ final class OwnFrag {
 			}
 			if (PRE_EARLY) OwnNative.preCommit(this.enc);
 		}
+	}
+
+	/** This frame draws the last cull's lists again (OwnCullKeep; never with uocc). */
+	void kept() {
+		if (UOCC_AUTO > 0 && this.argsLists != 0) this.sampleArgs(false);
+		if (PRE_EARLY) OwnNative.preCommit(this.enc);
+	}
+
+	/** The spherical fog's end at the fog uniform a, 0 where nothing is past it. */
+	static float sphereEnd(long a) {
+		// (only where the fog's end hides a surface whole: FogColor.a 1; with fog switched off the end is out of reach)
+		return OwnTerrain.SPHERE_FOG && RawMem.getFloat(a + 12) >= 1 ? Math.max(0, RawMem.getFloat(a + 28)) : 0;
+	}
+
+	private void sampleArgs(boolean swapped) {
+		long quads = 0;
+		for (int i = 0, m = Math.abs(this.argsLists); i < m; i++) {
+			quads += (RawMem.getInt(this.argsAddress + i * 20L) & 0xffffffffL) / 6 * (RawMem.getInt(this.argsAddress + i * 20L + 4) & 0xffffffffL);
+		}
+		autoSample(this.argsLists > 0, quads, swapped);
 	}
 
 	/** PIPE or LISTS2: this frame's set of per-frame buffers becomes the other frame's, and the other's this frame's (sizes with them). */

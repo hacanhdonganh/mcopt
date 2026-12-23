@@ -52,7 +52,7 @@ struct Rec {
 struct CullFrame {
 	float4 planes[4];     // left, right, bottom, top of the view frustum, camera-relative world space (xyz . p + w >= 0 inside)
 	int4 camBlock;        // camera block position
-	float4 camOffset;     // block position - camera position (vanilla's CameraOffset)
+	float4 camOffset;     // block position - camera position (vanilla's CameraOffset); w (the frag culls): how far the camera may move (OwnCullKeep)
 	int4 camSection;      // camera section (x, y, z)
 	int viewDistance;     // chunks
 	uint sectionCount;
@@ -558,6 +558,7 @@ kernel void frag_cull(constant CullFrame &f [[buffer(0)]], device const Section 
 	float3 o = float3(int3(s.x, s.y, s.z) - f.camBlock.xyz) + f.camOffset.xyz;
 	if (pastFog(o, g.sphereEnd) || !fragBoxIn(f, o, o + 16)) return;
 	float3 cam = -o;
+	float faceMargin = FACE_MARGIN + f.camOffset.w;
 	uint end = s.recStart + s.recCount;
 	uint lean = 0;
 	uint bin = min(g.classes - 1, uint(length(o + 8.0) / g.binBlocks));
@@ -589,12 +590,12 @@ kernel void frag_cull(constant CullFrame &f [[buffer(0)]], device const Section 
 		float plane = float(rec.plane) / 256.0;
 		bool vis;
 		switch (bucket) {
-			case 0: vis = cam.x > plane - FACE_MARGIN; break;
-			case 1: vis = cam.x < plane + FACE_MARGIN; break;
-			case 2: vis = cam.y > plane - FACE_MARGIN; break;
-			case 3: vis = cam.y < plane + FACE_MARGIN; break;
-			case 4: vis = cam.z > plane - FACE_MARGIN; break;
-			case 5: vis = cam.z < plane + FACE_MARGIN; break;
+			case 0: vis = cam.x > plane - faceMargin; break;
+			case 1: vis = cam.x < plane + faceMargin; break;
+			case 2: vis = cam.y > plane - faceMargin; break;
+			case 3: vis = cam.y < plane + faceMargin; break;
+			case 4: vis = cam.z > plane - faceMargin; break;
+			case 5: vis = cam.z < plane + faceMargin; break;
 			default: vis = true; break;
 		}
 		if (!vis || layer > 1) continue;
@@ -707,6 +708,7 @@ template <ushort W> static void fragCullS(constant CullFrame &f, device const Se
 	float3 o = float3(int3(s.x, s.y, s.z) - f.camBlock.xyz) + f.camOffset.xyz;
 	if (pastFog(o, g.sphereEnd) || !fragBoxIn(f, o, o + 16)) return;
 	float3 cam = -o;
+	float faceMargin = FACE_MARGIN + f.camOffset.w;
 	uint end = s.recStart + s.recCount;
 	uint lean = 0;
 	uint aBank = (g.flags & 1024) != 0 && length(o + 8.0) >= g.nearBlocks ? g.lists / 2 : 0;  // (flag 1024, as frag_cull)
@@ -746,12 +748,12 @@ template <ushort W> static void fragCullS(constant CullFrame &f, device const Se
 			float plane = float(rec.plane) / 256.0;
 			bool vis;
 			switch (bucket) {
-				case 0: vis = cam.x > plane - FACE_MARGIN; break;
-				case 1: vis = cam.x < plane + FACE_MARGIN; break;
-				case 2: vis = cam.y > plane - FACE_MARGIN; break;
-				case 3: vis = cam.y < plane + FACE_MARGIN; break;
-				case 4: vis = cam.z > plane - FACE_MARGIN; break;
-				case 5: vis = cam.z < plane + FACE_MARGIN; break;
+				case 0: vis = cam.x > plane - faceMargin; break;
+				case 1: vis = cam.x < plane + faceMargin; break;
+				case 2: vis = cam.y > plane - faceMargin; break;
+				case 3: vis = cam.y < plane + faceMargin; break;
+				case 4: vis = cam.z > plane - faceMargin; break;
+				case 5: vis = cam.z < plane + faceMargin; break;
 				default: vis = true; break;
 			}
 			if (vis && layer <= 1) {

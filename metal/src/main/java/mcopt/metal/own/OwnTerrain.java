@@ -1440,6 +1440,8 @@ public final class OwnTerrain {
 		this.maxSlot = Math.max(this.maxSlot, slot);
 		if (CULL_LIST) this.filled.set(slot, m != null && m.recCount > 0);
 		long a = this.master + (long) slot * SECTION_BYTES;
+		this.cullKeep.version++;
+		if (m != null) this.cullKeep.lastUpload = Math.max(this.cullKeep.lastUpload, uploadMs);
 		RawMem.putInt(a, x);
 		RawMem.putInt(a + 4, y);
 		RawMem.putInt(a + 8, z);
@@ -1505,6 +1507,9 @@ public final class OwnTerrain {
 		}
 		return n;
 	}
+
+	/** -Dmcopt.own.frag.cullKeep. */
+	private final OwnCullKeep cullKeep = new OwnCullKeep();
 
 	private void growSlots(int cap) {
 		int oldCap = this.slotCap;
@@ -2008,15 +2013,29 @@ public final class OwnTerrain {
 				}
 			}
 			OwnFrag.Config fc = OwnFrag.config(occ || FAT || quads || prefilter, OwnTieGroups.CLOSE ? this.tieCloseFallback() : 0);
+			// (OwnCullKeep: the last cull's lists again while they hold all this frame can show)
+			boolean keep = OwnCullKeep.ON && fc != null && !fc.uocc() && !graph && !OwnSolid.ON && OwnFrag.sectionCull(fc), kept = false;
+			float reach = 0;
+			if (keep) {
+				long fa = MetalBridge.bufferAddress(fog.buffer());
+				float fogStart = fa == 0 ? 0 : RawMem.getFloat(fa + fog.offset() + 24), fogEnd = fa == 0 ? 0 : OwnFrag.sphereEnd(fa + fog.offset());
+				double cx = camera.pos.x, cy = camera.pos.y, cz = camera.pos.z;
+				this.cullKeep.frame(f, clip, cx, cy, cz);
+				kept = this.cullKeep.holds(fc, f, cx, cy, cz, renderDistance, this.listCap, nowMs, (int) fadeMs, fa != 0, fogStart, fogEnd);
+				if (!kept) reach = this.cullKeep.cull(fc, f, cx, cy, cz, renderDistance, this.listCap, nowMs, (int) fadeMs, fa != 0, fogStart, fogEnd);
+			} else {
+				this.cullKeep.drop();
+			}
 			int cullCount = this.maxSlot + 1;
-			if (CULL_LIST && !graph && OwnFrag.sectionCull(fc)) {
+			if (!kept && CULL_LIST && !graph && OwnFrag.sectionCull(fc)) {
 				cullCount = this.listSections(f, this.maskAddresses[k], renderDistance);
 				RawMem.putInt(f + 124, 2);
 			}
 			if (fc != null) {
 				if (this.frag == null) this.frag = new OwnFrag(this, this.ctx, this.enc, this.own);
-				this.frag.cull(fc, f, CULL_FRAME_BYTES, this.tables[k], this.recBuffer, this.masks[k], cullCount, this.listCap, fog, nowMs, (int) fadeMs, renderDistance,
-					clip);
+				if (kept) this.frag.kept();
+				else this.frag.cull(fc, f, CULL_FRAME_BYTES, this.tables[k], this.recBuffer, this.masks[k], cullCount, this.listCap, fog, nowMs, (int) fadeMs, renderDistance,
+					clip, reach);
 			} else {
 				// -Dmcopt.own.cullR: a thread per record (not with fat lists: their entries are built per section)
 				int recThreads = CULL_R && !FAT ? this.recAlloc.capacity() : 0;
