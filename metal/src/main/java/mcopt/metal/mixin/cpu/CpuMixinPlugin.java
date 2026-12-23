@@ -19,6 +19,7 @@ public final class CpuMixinPlugin implements IMixinConfigPlugin {
 		String name = mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1);
 		if (name.startsWith("Leash")) return Cpu.LEASH;
 		if (name.startsWith("ModelCube")) return Boolean.getBoolean("mcopt.cpu.cube");
+		if (name.startsWith("DynLight")) return Boolean.getBoolean("mcopt.cpu.dynLight");
 		if (name.startsWith("Particle")) return Boolean.getBoolean("mcopt.cpu.particles");
 		if (name.startsWith("ItemSideMerge")) return Boolean.getBoolean("mcopt.cpu.itemSides");  // (before "Item", which would take it)
 		if (name.startsWith("Item")) return Boolean.getBoolean("mcopt.cpu.items") || Boolean.getBoolean("mcopt.own.int.animVisible") || Boolean.getBoolean("mcopt.cpu.animAll");  // (also AnimVisible's and AnimAll's marks)
