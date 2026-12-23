@@ -1,0 +1,13 @@
+{
+	"schemaVersion": 1,
+	"id": "mcopt-metal",
+	"version": "${version}",
+	"name": "mcopt",
+	"description": "Native Apple Metal rendering backend.",
+	"license": ["Apache-2.0"],
+	"authors": ["Noah Dunnagan"],
+	"environment": "client",
+	"entrypoints": { "preLaunch": ["mcopt.metal.Preload"] },
+	"mixins": ["mcopt-metal.mixins.json", "mcopt-metal-own.mixins.json", "mcopt-metal-ownmesh.mixins.json", "mcopt-metal-startup.mixins.json", "mcopt-metal-qos.mixins.json", "mcopt-metal-cpu.mixins.json", "mcopt-metal-edge.mixins.json", "mcopt-metal-ui.mixins.json", "mcopt-metal-indigo.mixins.json"],
+	"depends": { "fabricloader": ">=0.20.1", "minecraft": "~26.4", "java": ">=25" }
+}

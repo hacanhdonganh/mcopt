@@ -1,0 +1,8 @@
+{
+	"required": true,
+	"package": "mcopt.metal.mixin.cpu",
+	"plugin": "mcopt.metal.mixin.cpu.CpuMixinPlugin",
+	"compatibilityLevel": "JAVA_25",
+	"client": ["LoadingFpsMixin", "ModelLoopMixin", "ModelCubeMixin", "ParticleBufferBuilderMixin", "ParticleQuadMixin", "ItemBufferBuilderMixin", "SkyFluidMixin", "CloudMeshMixin", "LeashMixin", "WeatherMixin", "FogOcclusionExtractMixin", "FogOcclusionGraphMixin", "FogOcclusionGraphAccess", "FogOcclusionFogAccess", "BlockEntityCullMixin", "BlockEntityCullFrustumAccess", "SectionQueueMixin", "SectionQueueTaskAccess", "MeshThreadsMixin", "TextBufferBuilderMixin", "TextGlyphMixin", "TextEffectAccess", "MatrixVertexMixin", "ShadowVertexMixin", "DirectionNearestMixin", "VignetteOffMixin", "BiomeColorMixin", "BiomeColorGrassColorAccess", "BiomeColorFoliageColorAccess", "BiomeColorDryFoliageColorAccess", "VertexSortMixin", "EntitySortMixin", "EntitySortDrawAccess", "ItemSideMergeMixin", "DecalVertexMixin", "IntrinsicsBufferBuilderMixin", "TintCacheBlockMixin", "TintCacheColorsMixin", "QuadShapeBakedQuadMixin", "QuadShapeLighterMixin", "AnimAllSpriteMixin", "AnimAllStateMixin", "AnimAllAtlasMixin", "AnimAllLookupMixin", "AnimAllWrapMixin", "AnimAllGuiMixin", "AnimAllGlyphMixin", "AnimAllParticleMixin", "AnimAllTexturesMixin", "FluidCullMixin", "FluidShapeMixin", "SkySourcesMixin"],
+	"injectors": { "defaultRequire": 1 }
+}

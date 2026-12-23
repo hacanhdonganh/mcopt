@@ -1,0 +1,17 @@
+refs/
+build/
+.gradle/
+run/
+out/
+*.class
+__pycache__/
+mcopt-pack-cache/
+dist/
+.replay-stamp
+.replay-lineage
+
+.DS_Store
+.vscode/
+/config/
+/metal/sodium-extracted-for-claude/
+/metal/src/main/java/mcopt/metal/tempCodeRunnerFile.java

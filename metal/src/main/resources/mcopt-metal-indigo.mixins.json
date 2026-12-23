@@ -1,0 +1,8 @@
+{
+	"required": false,
+	"package": "mcopt.metal.mixin.indigo",
+	"plugin": "mcopt.metal.mixin.indigo.IndigoMixinPlugin",
+	"compatibilityLevel": "JAVA_25",
+	"client": ["IndigoAoMixin"],
+	"injectors": { "defaultRequire": 1 }
+}

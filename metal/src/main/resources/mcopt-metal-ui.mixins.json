@@ -1,0 +1,8 @@
+{
+	"required": true,
+	"package": "mcopt.metal.mixin.ui",
+	"plugin": "mcopt.metal.mixin.ui.UiMixinPlugin",
+	"compatibilityLevel": "JAVA_25",
+	"client": ["VideoScreenMixin", "OptionsSubScreenAccess", "WidgetTooltipAccess", "TooltipAccess", "OptionInstanceAccess", "FlatWidgetMixin", "SliderAccess"],
+	"injectors": { "defaultRequire": 1 }
+}

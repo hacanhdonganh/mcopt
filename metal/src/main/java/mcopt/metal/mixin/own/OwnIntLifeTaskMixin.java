@@ -1,0 +1,27 @@
+package mcopt.metal.mixin.own;
+
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import mcopt.metal.own.OwnLife;
+import net.minecraft.client.renderer.SectionBufferBuilderPack;
+import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
+import org.spongepowered.asm.mixin.Mixin;
+
+/**
+ * OwnLife: the compile task running on this thread, for our store's check. The whole doTask is
+ * wrapped and the previous context restored in finally, so an exception can't leave the thread pointing at the task.
+ */
+@Mixin(targets = "net.minecraft.client.renderer.chunk.SectionRenderDispatcher$RenderSection$CompileTask")
+abstract class OwnIntLifeTaskMixin {
+	@WrapMethod(method = "doTask")
+	private SectionRenderDispatcher.RenderSection.SectionTask.SectionTaskResult mcopt$lifeTask(SectionBufferBuilderPack buffers,
+		Operation<SectionRenderDispatcher.RenderSection.SectionTask.SectionTaskResult> original) {
+		if (!OwnLife.ON) return original.call(buffers);
+		Object prev = OwnLife.enter(this);
+		try {
+			return original.call(buffers);
+		} finally {
+			OwnLife.exit(prev);
+		}
+	}
+}
