@@ -40,6 +40,7 @@ public final class MetalBridge {
 	}
 
 	public static long textureHandle(GpuTexture texture) {
+		((MetalTexture) texture).usedInMain(true);  // (what the caller does with it isn't tracked)
 		return ((MetalTexture) texture).handle;
 	}
 
@@ -49,6 +50,7 @@ public final class MetalBridge {
 	}
 
 	public static long viewHandle(GpuTextureView view) {
+		((MetalTexture.View) view).metalTexture().usedInMain(false);
 		return ((MetalTexture.View) view).handle;
 	}
 
@@ -115,9 +117,12 @@ public final class MetalBridge {
 		return ((MetalEncoder) encoder).restorePass();
 	}
 
-	/** Whether a render pass is open on encoder (our terrain draws only into one). */
+	/** Whether a render pass is open on encoder, and then in the frame's main command buffer (our terrain draws only into one). */
 	public static boolean inRenderPass(Object encoder) {
-		return ((MetalEncoder) encoder).inRenderPass();
+		MetalEncoder e = (MetalEncoder) encoder;
+		if (!e.inRenderPass()) return false;
+		e.leaveSide();
+		return true;
 	}
 
 }

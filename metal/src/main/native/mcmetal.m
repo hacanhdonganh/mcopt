@@ -480,6 +480,18 @@ id<MTLCommandBuffer> mc_enc_commit(Enc *enc) {
 	return c;
 }
 
+// -Dmcopt.metal.hoistPasses: commits enc's command buffer (the frame's offscreen passes, a second Enc) if it recorded anything. Called right
+// before the frame's own commit, so the queue runs it first; the frame's completion implies its.
+void mc_enc_commit_side(Enc *enc) {
+	endBlit(enc);
+	endRender(enc);
+	if (!enc->cmd) return;
+	mc_res_flush();
+	[enc->cmd commit];
+	[enc->cmd release];
+	enc->cmd = nil;
+}
+
 void mc_cmd_wait(id<MTLCommandBuffer> c) { [c waitUntilCompleted]; }
 int mc_cmd_done(id<MTLCommandBuffer> c) { return c.status >= MTLCommandBufferStatusCompleted; }
 // Nothing recorded since the last commit: no command buffer open (-Dmcopt.cpu.fence).

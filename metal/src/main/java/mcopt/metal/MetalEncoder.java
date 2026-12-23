@@ -30,6 +30,12 @@ final class MetalEncoder implements CommandEncoderBackend {
 	/** Above this, an upload is cheaper as an async GPU blit than as a memcpy on the render thread. */
 	private static final long CPU_COPY_MAX = 256 << 10;
 	/**
+	 * -Dmcopt.metal.cowWrites=bytes: a write to part of a buffer this small that the GPU still reads moves the buffer to other memory,
+	 * bringing the bytes it doesn't replace along, instead of a blit. The blit ended the open render encoder, so mods that draw many
+	 * small quads through one shared vertex buffer (minimaps) cut the frame into a pass per quad.
+	 */
+	private static final long COW_WRITES = Long.getLong("mcopt.metal.cowWrites", 0);
+	/**
 	 * -Dmcopt.metal.presentQueue=true (idea: ByteV0rtex, noahdunnagan/mcopt#2): present from a second command queue, so the frame's
 	 * command buffer, which the render thread waits on, never touches the drawable (mc_present_queued in mcmetal.m).
 	 */
@@ -64,7 +70,21 @@ final class MetalEncoder implements CommandEncoderBackend {
 	/** The open pass has no depth of its own but runs in an encoder with this depth texture attached; 0: it doesn't. */
 	long foreignDepth;
 	/** The depth attachment of the open encoder as of the last renderBegin. */
-	private long encoderDepth;
+	private long encoderDepth, sideDepth;
+	/**
+	 * -Dmcopt.metal.hoistPasses: once the level is being drawn, a pass to other textures (a minimap, a player or item picture for the
+	 * GUI) is recorded into a second command buffer that is committed right before the frame's, so the world's encoder stays open for the
+	 * GUI instead of being stored and loaded back around it. Only while the order can't matter: nothing in the frame's own command
+	 * buffer has used the pass's targets yet in this submit; and once the pass is about to read something that command buffer wrote, it goes
+	 * on there (leaveSide). Every use of a texture there is stamped (MetalTexture.usedInMain), GPU-written buffers by lastGpuWrite.
+	 */
+	static final boolean HOIST_PASSES = LAZY_CLEARS && Boolean.getBoolean("mcopt.metal.hoistPasses");
+	/** The Enc of the hoisted passes (0: off); the Enc the open pass records into; whether that is side. */
+	private final long side;
+	long passEnc;
+	private boolean inSide;
+	private long levelStarted = -1;
+	private final MetalTexture[] passTextures = new MetalTexture[9];
 	private long[] passColors = new long[8];
 	private int passColorCount, passWidth, passHeight;
 	private long passDepth;
@@ -79,6 +99,8 @@ final class MetalEncoder implements CommandEncoderBackend {
 	MetalEncoder(long ctx) {
 		this.ctx = ctx;
 		this.enc = Native.encNew(ctx);
+		this.side = HOIST_PASSES ? Native.encNew(ctx) : 0;
+		this.passEnc = this.enc;
 		this.transientMemory = new MetalTransientMemory(ctx, this);
 	}
 
@@ -103,6 +125,46 @@ final class MetalEncoder implements CommandEncoderBackend {
 		return b.lastUse <= this.completedIndex;
 	}
 
+	long submitIndex() {
+		return this.submitIndex;
+	}
+
+	private void read(GpuTexture t) {
+		((MetalTexture) t).usedInMain(false);
+	}
+
+	private void write(GpuTexture t) {
+		((MetalTexture) t).usedInMain(true);
+	}
+
+	/** The open pass is a hoisted one and b has contents the frame's command buffer writes: the pass must go on there. */
+	boolean readsMainWrite(GpuBuffer b) {
+		return this.inSide && ((MetalBuffer) b).lastGpuWrite == this.submitIndex;
+	}
+
+	boolean readsMainWrite(MetalTexture t) {
+		return this.inSide && (t.mainWrite == this.submitIndex || t.hasPendingClear());
+	}
+
+	boolean inSide() {
+		return this.inSide;
+	}
+
+	/** use() for a command that writes b on the GPU. */
+	private MetalBuffer useWriting(GpuBuffer buffer) {
+		MetalBuffer b = this.use(buffer);
+		b.lastGpuWrite = this.submitIndex;
+		return b;
+	}
+
+	/** Makes [offset, offset + length) of dst writable by the CPU, on other memory if the GPU still reads it; false: it takes a blit. */
+	private boolean cpuWritable(MetalBuffer dst, long offset, long length) {
+		if (length > CPU_COPY_MAX) return false;
+		if (this.idle(dst)) return true;
+		if (length == dst.size()) return dst.rename();
+		return dst.size() <= COW_WRITES && dst.lastGpuWrite <= this.completedIndex && dst.renameKeeping(offset, offset + length);
+	}
+
 	void releaseLater(long handle) {
 		this.afterThisFrame.add(() -> Native.release(handle));
 	}
@@ -121,6 +183,10 @@ final class MetalEncoder implements CommandEncoderBackend {
 			if (depth instanceof MetalTexture t) Native.discard(this.enc, t.handle);  // (no-op unless it is the open encoder's depth)
 		}
 		this.presentedThisSubmit = false;
+		if (this.side != 0) {
+			Native.encCommitSide(this.side);
+			this.sideDepth = 0;
+		}
 		long cmd = Native.encCommit(this.enc);
 		this.inFlight.add(new Frame(this.submitIndex++, cmd, this.afterThisFrame));
 		this.afterThisFrame = new ArrayList<>();
@@ -174,6 +240,9 @@ final class MetalEncoder implements CommandEncoderBackend {
 		}
 		var area = descriptor.renderArea();
 		int width = area.width(), height = area.height();
+		this.inSide = HOIST_PASSES && this.hoistable(descriptor, index);
+		this.passEnc = this.inSide ? this.side : this.enc;
+		java.util.Arrays.fill(this.passTextures, null);
 		// Clear values apply to the render area only. A load action clears whole attachments, so a smaller area (an item's slot in the
 		// GUI item atlas) is cleared by a scissored draw in the open encoder, and passes on the same attachments still share it.
 		Vector4fc rectColor = null;
@@ -187,6 +256,7 @@ final class MetalEncoder implements CommandEncoderBackend {
 				if (attachment != null) {
 					MetalTexture.View view = (MetalTexture.View) attachment.textureView();
 					handle = view.handle;
+					this.passTexture(i, view.metalTexture());
 					width = view.getWidth(0);
 					height = view.getHeight(0);
 					Vector4fc clear = attachment.clearValue() != null && firstUse(descriptor, index, slot) ? attachment.clearValue().color() : null;
@@ -209,6 +279,7 @@ final class MetalEncoder implements CommandEncoderBackend {
 				MetalTexture.View view = (MetalTexture.View) depth.textureView();
 				MetalTexture texture = view.metalTexture();
 				depthHandle = view.handle;
+				this.passTexture(8, texture);
 				if (colors.isEmpty()) {
 					width = view.getWidth(0);
 					height = view.getHeight(0);
@@ -225,13 +296,13 @@ final class MetalEncoder implements CommandEncoderBackend {
 			this.forgetSettledClears();
 			int colorCount = colors.size();
 			// (1: the pass goes on in the open encoder, which keeps the last pass's viewport; every other way it is the whole attachment)
-			int begun = this.renderBegin(colorCount, colorHandles, clears, depthHandle, clearDepth, (float) depthValue, width, height);
+			int begun = this.renderBegin(this.passEnc, colorCount, colorHandles, clears, depthHandle, clearDepth, (float) depthValue, width, height);
 			this.viewportStale = begun == 1 || begun == 3;
 			this.targetWidth = width;
 			this.targetHeight = height;
 			if (rectColor != null || rectDepth >= 0) {
 				Vector4fc c = rectColor != null ? rectColor : NO_COLOR;
-				Native.passClearRect(this.enc, rectColor != null ? 1 : 0, c.x(), c.y(), c.z(), c.w(), rectDepth, area.x(), area.y(), area.width(), area.height(), width, height);
+				Native.passClearRect(this.passEnc, rectColor != null ? 1 : 0, c.x(), c.y(), c.z(), c.w(), rectDepth, area.x(), area.y(), area.width(), area.height(), width, height);
 				this.viewportStale = false;
 			}
 			this.passLazy = lazy && colorCount <= this.passColors.length;
@@ -246,22 +317,78 @@ final class MetalEncoder implements CommandEncoderBackend {
 	}
 
 	/** Native.renderBegin, keeping track of a depth attachment the pass didn't ask for (foldColorPass). */
-	private int renderBegin(int count, long colors, long clears, long depth, boolean clearDepth, float depthValue, int width, int height) {
-		int begun = Native.renderBegin(this.enc, count, colors, clears, depth, clearDepth ? 1 : 0, depthValue, width, height);
+	private int renderBegin(long enc, int count, long colors, long clears, long depth, boolean clearDepth, float depthValue, int width, int height) {
+		int begun = Native.renderBegin(enc, count, colors, clears, depth, clearDepth ? 1 : 0, depthValue, width, height);
 		if (begun == 3) {
-			this.foreignDepth = this.encoderDepth;
+			this.foreignDepth = enc == this.enc ? this.encoderDepth : this.sideDepth;
 		} else {
 			this.foreignDepth = 0;
-			this.encoderDepth = depth;
+			if (enc == this.enc) this.encoderDepth = depth;
+			else this.sideDepth = depth;
 		}
 		return begun;
 	}
 
 	/** foldColorPass: the open pass is about to read the depth texture its encoder has attached: go on in an encoder without it. */
 	void dropForeignDepth() {
-		Native.renderDropDepth(this.enc);
-		this.foreignDepth = this.encoderDepth = 0;
+		Native.renderDropDepth(this.passEnc);
+		this.foreignDepth = 0;
+		if (this.inSide) this.sideDepth = 0;
+		else this.encoderDepth = 0;
 		if (this.currentPass != null) this.currentPass.restoreAfterSplit();
+	}
+
+	private void passTexture(int slot, MetalTexture t) {
+		this.passTextures[slot] = t;
+		if (!this.inSide) t.usedInMain(true);
+	}
+
+	/** hoistPasses: the level has started in this submit, and its command buffer has used none of the pass's targets. */
+	private boolean hoistable(RenderPassDescriptor descriptor, int index) {
+		if (this.levelStarted != this.submitIndex) {
+			net.minecraft.client.renderer.GameRenderer game = net.minecraft.client.Minecraft.getInstance().gameRenderer;
+			if (game == null || !(game.mainRenderTarget().getColorTexture() instanceof MetalTexture main) || main.mainWrite != this.submitIndex) return false;
+			this.levelStarted = this.submitIndex;  // (remembered: Xaero's minimap swaps its own target in as the main one while it draws)
+		}
+		var subpass = descriptor.layout().subpass(index);
+		var area = descriptor.renderArea();
+		var colors = subpass.colorAttachments();
+		boolean any = false;
+		for (int i = 0; i < colors.size(); i++) {
+			int slot = colors.getByte(i);
+			var attachment = slot < 0 ? null : descriptor.attachments().get(slot);
+			if (attachment == null) continue;
+			var view = attachment.textureView();
+			if (((MetalTexture) view.texture()).mainUse == this.submitIndex) return false;
+			// (such a partial clear is recorded as a pass of its own in the main command buffer: clearRegion)
+			if (i > 0 && attachment.clearValue() != null && !covers(area, view.getWidth(0), view.getHeight(0))) return false;
+			any = true;
+		}
+		int depth = subpass.depthStencilAttachment();
+		return any && (depth < 0 || ((MetalTexture) descriptor.attachments().get(depth).textureView().texture()).mainUse != this.submitIndex);
+	}
+
+	/**
+	 * The open pass, if hoisted, goes on in the frame's own command buffer, on its targets as drawn so far: it is about to read something
+	 * recorded there, or to be drawn into by native code that records there.
+	 */
+	void leaveSide() {
+		if (!this.inSide) return;
+		this.inSide = false;
+		this.passEnc = this.enc;
+		for (MetalTexture t : this.passTextures) if (t != null) t.usedInMain(true);
+		this.reopenPass();
+	}
+
+	/** The open pass's attachments again in an encoder of passEnc, contents loaded, the pass's state set again. */
+	private void reopenPass() {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			long colors = stack.nmalloc(8, Math.max(1, this.passColorCount) * 8);
+			long clears = stack.ncalloc(4, Math.max(1, this.passColorCount) * 5, 4);  // all zero: load
+			for (int i = 0; i < this.passColorCount; i++) MemoryUtil.memPutAddress(colors + i * 8L, this.passColors[i]);
+			this.renderBegin(this.passEnc, this.passColorCount, colors, clears, this.passDepth, false, 0, this.passWidth, this.passHeight);
+		}
+		this.currentPass.restoreAfterSplit();
 	}
 
 	private static final Vector4fc NO_COLOR = new org.joml.Vector4f();
@@ -339,18 +466,13 @@ final class MetalEncoder implements CommandEncoderBackend {
 			return;
 		}
 		this.flushClear(t);  // (ends the open render encoder: other attachments)
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			long colors = stack.nmalloc(8, Math.max(1, this.passColorCount) * 8);
-			long clears = stack.ncalloc(4, Math.max(1, this.passColorCount) * 5, 4);  // all zero: load
-			for (int i = 0; i < this.passColorCount; i++) MemoryUtil.memPutAddress(colors + i * 8L, this.passColors[i]);
-			this.renderBegin(this.passColorCount, colors, clears, this.passDepth, false, 0, this.passWidth, this.passHeight);
-		}
-		this.currentPass.restoreAfterSplit();
+		this.reopenPass();
 	}
 
 	/** Writes a deferred clear to memory with an empty pass: needed when the texture is read before it is drawn to. */
 	void flushClear(MetalTexture t) {
 		if (!t.hasPendingClear()) return;
+		this.write(t);
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			boolean depthFormat = t.getFormat().hasDepthAspect();
 			long colors = stack.nmalloc(8, 8);
@@ -358,7 +480,7 @@ final class MetalEncoder implements CommandEncoderBackend {
 			MemoryUtil.memPutAddress(colors, depthFormat ? 0 : t.handle);
 			if (t.pendingColorClear != null) putClear(clears, t.pendingColorClear);
 			boolean clearDepth = !Double.isNaN(t.pendingDepthClear);
-			this.renderBegin(depthFormat ? 0 : 1, colors, clears, depthFormat ? t.handle : 0, clearDepth,
+			this.renderBegin(this.enc, depthFormat ? 0 : 1, colors, clears, depthFormat ? t.handle : 0, clearDepth,
 				clearDepth ? (float) t.pendingDepthClear : 0, t.getWidth(0), t.getHeight(0));
 		}
 		t.pendingColorClear = null;
@@ -380,6 +502,7 @@ final class MetalEncoder implements CommandEncoderBackend {
 		if (color != null) t.pendingColorClear = color;
 		if (!Double.isNaN(depth)) t.pendingDepthClear = depth;
 		if (!this.pendingClears.contains(t)) this.pendingClears.add(t);
+		if (this.side != 0 && t.mainUse != this.submitIndex) Native.discard(this.side, t.handle);  // (else the main command buffer reads it later)
 		Native.discard(this.enc, t.handle); // old contents are dead: if the open encoder renders to t, skip writing it back
 	}
 
@@ -406,8 +529,14 @@ final class MetalEncoder implements CommandEncoderBackend {
 
 	private void clearRegion(@Nullable MetalTexture color, @Nullable Vector4fc clearColor, @Nullable MetalTexture depth, double clearDepth,
 		int x, int y, int width, int height, int mip) {
-		if (color != null) this.flushClear(color);
-		if (depth != null) this.flushClear(depth);
+		if (color != null) {
+			this.flushClear(color);
+			this.write(color);
+		}
+		if (depth != null) {
+			this.flushClear(depth);
+			this.write(depth);
+		}
 		Vector4fc c = clearColor != null ? clearColor : new org.joml.Vector4f();
 		Native.clearRect(this.enc, color != null ? color.handle : 0, depth != null ? depth.handle : 0, c.x(), c.y(), c.z(), c.w(),
 			Double.isNaN(clearDepth) ? -1 : (float) clearDepth, x, y, width, height, mip);
@@ -417,29 +546,30 @@ final class MetalEncoder implements CommandEncoderBackend {
 	public void writeToBuffer(GpuBufferSlice destination, ByteBuffer data) {
 		MetalBuffer dst = (MetalBuffer) destination.buffer();
 		// A blit would end the open render encoder, and wait for every command before it that reads dst. A buffer the GPU isn't
-		// using can just be written, it is the same memory; one it is using can move to fresh memory if the write replaces all of it.
-		boolean whole = destination.offset() == 0 && data.remaining() == dst.size();
-		if (data.remaining() <= CPU_COPY_MAX && (this.idle(dst) || whole && dst.rename())) {
+		// using can just be written, it is the same memory; one it is using can move to fresh memory (cpuWritable).
+		if (this.cpuWritable(dst, destination.offset(), data.remaining())) {
 			MemoryUtil.memCopy(MemoryUtil.memAddress(data), dst.address + destination.offset(), data.remaining());
 			return;
 		}
 		GpuBufferSlice staging = this.transientMemory.uploadGpu(data, 1L, GpuBuffer.USAGE_COPY_SRC);
-		Native.blitBuffer(this.enc, this.use(staging.buffer()).handle, staging.offset(), this.use(dst).handle, destination.offset(), data.remaining());
+		Native.blitBuffer(this.enc, this.use(staging.buffer()).handle, staging.offset(), this.useWriting(dst).handle, destination.offset(), data.remaining());
 	}
 
 	@Override
 	public void copyToBuffer(GpuBufferSlice source, GpuBufferSlice target) {
 		MetalBuffer src = (MetalBuffer) source.buffer(), dst = (MetalBuffer) target.buffer();
-		if (source.length() <= CPU_COPY_MAX && src != dst && this.idle(src) && this.idle(dst)) {
+		boolean readable = COW_WRITES > 0 ? src.lastGpuWrite <= this.completedIndex : this.idle(src);
+		if (src != dst && readable && this.cpuWritable(dst, target.offset(), source.length())) {
 			MemoryUtil.memCopy(src.address + source.offset(), dst.address + target.offset(), source.length());
 			return;
 		}
-		Native.blitBuffer(this.enc, this.use(src).handle, source.offset(), this.use(dst).handle, target.offset(), source.length());
+		Native.blitBuffer(this.enc, this.use(src).handle, source.offset(), this.useWriting(dst).handle, target.offset(), source.length());
 	}
 
 	@Override
 	public void writeToTexture(GpuTexture destination, ByteBuffer source, int mip, int layer, int x, int y, int width, int height) {
 		this.flushClear(destination);
+		this.write(destination);
 		GpuBufferSlice staging = this.transientMemory.uploadGpu(source, 16L, GpuBuffer.USAGE_COPY_SRC);
 		int bytesPerRow = width * destination.getFormat().blockSize();
 		Native.blitBufferToTexture(this.enc, this.use(staging.buffer()).handle, staging.offset(), bytesPerRow, bytesPerRow * height,
@@ -450,6 +580,7 @@ final class MetalEncoder implements CommandEncoderBackend {
 	public void copyBufferToTexture(GpuBufferSlice source, int sourceX, int sourceY, int sourceWidth, int sourceHeight, GpuTexture destination,
 		int destX, int destY, int copyWidth, int copyHeight, int mip, int layer) {
 		this.flushClear(destination);
+		this.write(destination);
 		int texel = destination.getFormat().blockSize();
 		long skip = (sourceX + (long) sourceY * sourceWidth) * texel;
 		Native.blitBufferToTexture(this.enc, this.use(source.buffer()).handle, source.offset() + skip, sourceWidth * texel,
@@ -459,7 +590,8 @@ final class MetalEncoder implements CommandEncoderBackend {
 	@Override
 	public void copyTextureToBuffer(GpuTexture source, GpuBuffer destination, long offset, int mip, int x, int y, int width, int height) {
 		this.flushClear(source);
-		Native.blitTextureToBuffer(this.enc, ((MetalTexture) source).handle, mip, x, y, width, height, this.use(destination).handle, offset,
+		this.read(source);
+		Native.blitTextureToBuffer(this.enc, ((MetalTexture) source).handle, mip, x, y, width, height, this.useWriting(destination).handle, offset,
 			width * source.getFormat().blockSize());
 	}
 
@@ -467,6 +599,8 @@ final class MetalEncoder implements CommandEncoderBackend {
 	public void copyTextureToTexture(GpuTexture source, GpuTexture destination, int mip, int destX, int destY, int sourceX, int sourceY, int width, int height) {
 		this.flushClear(source);
 		this.flushClear(destination);
+		this.read(source);
+		this.write(destination);
 		Native.blitTextureToTexture(this.enc, ((MetalTexture) source).handle, ((MetalTexture) destination).handle, mip, destX, destY, sourceX, sourceY,
 			width, height);
 	}
@@ -477,7 +611,7 @@ final class MetalEncoder implements CommandEncoderBackend {
 		// opt-in (-Dmcopt.cpu.fence): a fence made right after submit() with nothing recorded since (vanilla's uniform
 		// ring rotates its slot there) covers exactly the work already committed, so it names the last submit instead of the
 		// next, still empty one, and the ring's slot is free a frame sooner.
-		long index = mcopt.metal.cpu.Cpu.FENCE && current > 0 && Native.encEmpty(this.enc) ? current - 1 : current;
+		long index = mcopt.metal.cpu.Cpu.FENCE && current > 0 && Native.encEmpty(this.enc) && (this.side == 0 || Native.encEmpty(this.side)) ? current - 1 : current;
 		return new GpuFence() {
 			@Override
 			public boolean awaitCompletion(long timeoutNs) {
@@ -508,12 +642,14 @@ final class MetalEncoder implements CommandEncoderBackend {
 	void presentAcquire(long layer, GpuTextureView view) {
 		this.presentedThisSubmit = true;
 		this.flushClear(view.texture());
+		this.read(view.texture());
 		Native.presentQueuedAcquire(this.enc, layer, ((MetalTexture.View) view).handle);
 	}
 
 	void presentTexture(long drawable, GpuTextureView view) {
 		this.presentedThisSubmit = true;
 		this.flushClear(view.texture());
+		this.read(view.texture());
 		if (PRESENT_QUEUE) {
 			// the frame's command buffer only fills a staging slot; the present goes out on a second queue after the commit
 			Native.presentQueued(this.enc, drawable, ((MetalTexture.View) view).handle);  // (0: slot still being read, the present skipped)

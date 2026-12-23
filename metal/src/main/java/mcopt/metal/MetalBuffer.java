@@ -15,6 +15,8 @@ class MetalBuffer extends BaseGpuBuffer {
 	long handle, address;
 	/** Submit index of the last command that touched this buffer on the GPU; see MetalEncoder.idle. */
 	long lastUse = -1;
+	/** Submit index of the last command that wrote this buffer on the GPU: once that is done the CPU may read it. */
+	long lastGpuWrite = -1;
 	private final MetalEncoder encoder;
 	private boolean closed, mapped;
 	/** Memory rename() moved off and the GPU is done with, for the next rename. */
@@ -62,6 +64,15 @@ class MetalBuffer extends BaseGpuBuffer {
 			if (this.closed) Native.release(old);
 			else this.spares.add(old);
 		});
+		return true;
+	}
+
+	/** rename() for a write replacing only [from, to): the other bytes come along. The GPU must be done writing the old contents. */
+	boolean renameKeeping(long from, long to) {
+		long old = this.address;
+		if (!this.rename()) return false;
+		MemoryUtil.memCopy(old, this.address, from);
+		MemoryUtil.memCopy(old + to, this.address + to, this.size() - to);
 		return true;
 	}
 

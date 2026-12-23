@@ -17,6 +17,8 @@ class MetalTexture extends BaseGpuTexture {
 	long residentBytes;
 	/** Created with ShaderWrite usage (a compute kernel may write it). */
 	boolean shaderWrite;
+	/** The last submit whose main command buffer used this texture at all, and wrote it (MetalEncoder.HOIST_PASSES). */
+	long mainUse = -1, mainWrite = -1;
 	private final MetalEncoder encoder;
 	private boolean closed;
 	/** Open views. A closed texture lives on until its last view closes (26.4's UiLightmap and OverlayTexture keep only the view). */
@@ -33,6 +35,12 @@ class MetalTexture extends BaseGpuTexture {
 		super(usage, label, format, width, height, layers, mips);
 		this.encoder = encoder;
 		this.handle = handle;
+	}
+
+	/** The main command buffer reads (write: or writes) this texture in the submit being recorded. */
+	void usedInMain(boolean write) {
+		this.mainUse = this.encoder.submitIndex();
+		if (write) this.mainWrite = this.mainUse;
 	}
 
 	boolean hasPendingClear() {

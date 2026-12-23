@@ -29,7 +29,8 @@ final class MetalRenderPass implements RenderPassBackend {
 	private static final int MAX_UNIFORMS = MetalConst.PUSH_CONSTANTS_INDEX;
 
 	private final MetalEncoder encoder;
-	private final long enc;
+	/** The native encoder the pass records into (MetalEncoder.passEnc): changes when a hoisted pass goes on in the main one. */
+	private long enc;
 	private final int areaX, areaY, areaWidth, areaHeight;
 	private @Nullable MetalPipeline pipeline;
 	private final Object[] pending = new Object[MAX_UNIFORMS];
@@ -53,7 +54,7 @@ final class MetalRenderPass implements RenderPassBackend {
 	MetalRenderPass(MetalEncoder encoder, RenderPassDescriptor descriptor, int x, int y, int width, int height,
 		int targetWidth, int targetHeight, boolean viewportStale) {
 		this.encoder = encoder;
-		this.enc = encoder.enc;
+		this.enc = encoder.passEnc;
 		this.descriptor = descriptor;
 		this.areaX = x;
 		this.areaY = y;
@@ -69,6 +70,7 @@ final class MetalRenderPass implements RenderPassBackend {
 	@Override
 	public void nextSubpass() {
 		this.encoder.beginSubpass(this.descriptor, ++this.subpass);
+		this.enc = this.encoder.passEnc;
 		this.pipeline = null;
 		Arrays.fill(this.pending, null);
 		this.dirtyUpTo = 0;
@@ -135,6 +137,7 @@ final class MetalRenderPass implements RenderPassBackend {
 	 * (uniforms at the next draw, the rest now).
 	 */
 	void restoreAfterSplit() {
+		this.enc = this.encoder.passEnc;
 		Arrays.fill(this.bound, null);
 		for (int i = this.pending.length - 1; i >= 0; i--) {
 			if (this.pending[i] != null) {
@@ -149,6 +152,7 @@ final class MetalRenderPass implements RenderPassBackend {
 			if (vb != null) Native.vertexBuffer(this.enc, MetalConst.VERTEX_BUFFER_BASE + slot, this.encoder.use(vb.buffer()).handle, vb.offset());
 		}
 		if (this.indexHandle != 0) Native.index(this.enc, this.indexHandle, this.indexInt);
+		if (this.pushed != null) Native.bytes(this.enc, MetalConst.PUSH_CONSTANTS_INDEX, MemoryUtil.memAddress(this.pushed), this.pushed.remaining());
 		this.reapplyPipeline();
 	}
 
@@ -158,8 +162,13 @@ final class MetalRenderPass implements RenderPassBackend {
 		this.dirtyUpTo = Math.max(this.dirtyUpTo, index + 1);
 	}
 
+	/** The last push constants, for restoreAfterSplit. */
+	private @Nullable ByteBuffer pushed;
+
 	@Override
 	public void pushConstants(ByteBuffer value) {
+		if (this.pushed == null || this.pushed.capacity() < value.remaining()) this.pushed = ByteBuffer.allocateDirect(Math.max(128, value.remaining()));
+		this.pushed.clear().put(value.duplicate()).flip();
 		Native.bytes(this.enc, MetalConst.PUSH_CONSTANTS_INDEX, MemoryUtil.memAddress(value), value.remaining());
 	}
 
@@ -180,6 +189,7 @@ final class MetalRenderPass implements RenderPassBackend {
 	@Override
 	public void setVertexBuffer(int slot, @Nullable GpuBufferSlice vertexBuffer) {
 		if (vertexBuffer == null) return;
+		if (this.encoder.readsMainWrite(vertexBuffer.buffer())) this.encoder.leaveSide();
 		if (MetalConst.VERTEX_BUFFER_BASE + slot > 30) throw new IllegalArgumentException("Metal backend supports vertex buffer slots 0-3, got " + slot);
 		Native.vertexBuffer(this.enc, MetalConst.VERTEX_BUFFER_BASE + slot, this.encoder.use(vertexBuffer.buffer()).handle, vertexBuffer.offset());
 		this.vertexBuffers[slot] = vertexBuffer;
@@ -187,6 +197,7 @@ final class MetalRenderPass implements RenderPassBackend {
 
 	@Override
 	public void setIndexBuffer(GpuBuffer indexBuffer, IndexType indexType) {
+		if (this.encoder.readsMainWrite(indexBuffer)) this.encoder.leaveSide();
 		this.indexHandle = this.encoder.use(indexBuffer).handle;
 		this.indexInt = indexType == IndexType.INT ? 1 : 0;
 		Native.index(this.enc, this.indexHandle, this.indexInt);
@@ -195,6 +206,7 @@ final class MetalRenderPass implements RenderPassBackend {
 	private void bindUniforms(int drawCount) {
 		this.draws += drawCount;
 		if (this.dirtyUpTo == 0) return;
+		if (this.encoder.inSide() && this.readsMainWrites()) this.encoder.leaveSide();
 		if (MetalEncoder.LAZY_CLEARS) {
 			// a texture still pending its deferred clear is about to be sampled: write the clear first (splits this pass, then everything binds again)
 			for (int i = 0; i < this.dirtyUpTo; i++) {
@@ -215,6 +227,17 @@ final class MetalRenderPass implements RenderPassBackend {
 		this.dirtyUpTo = 0;
 	}
 
+	/** hoistPasses: something about to be bound holds what the frame's own command buffer writes in this submit. */
+	private boolean readsMainWrites() {
+		for (int i = 0; i < this.dirtyUpTo; i++) {
+			Object value = this.pending[i];
+			if (value instanceof TextureViewAndSampler ts) value = ts.view();
+			if (value instanceof MetalTexture.View v ? this.encoder.readsMainWrite(v.metalTexture())
+				: value instanceof GpuBufferSlice slice && this.encoder.readsMainWrite(slice.buffer())) return true;
+		}
+		return false;
+	}
+
 	private void bindUniform(CreateInfo.Uniform uniform, int index, Object value) {
 		int i = index;
 		switch (uniform.type()) {
@@ -224,9 +247,13 @@ final class MetalRenderPass implements RenderPassBackend {
 			}
 			case COMBINED_IMAGE_SAMPLER -> {
 				TextureViewAndSampler ts = (TextureViewAndSampler) value;
+				if (!this.encoder.inSide()) ((MetalTexture.View) ts.view()).metalTexture().usedInMain(false);
 				Native.texture(this.enc, i, ((MetalTexture.View) ts.view()).handle, ((MetalSampler) ts.sampler()).handle());
 			}
-			case INPUT_ATTACHMENT -> Native.texture(this.enc, i, ((MetalTexture.View) value).handle, 0);
+			case INPUT_ATTACHMENT -> {
+				if (!this.encoder.inSide()) ((MetalTexture.View) value).metalTexture().usedInMain(false);
+				Native.texture(this.enc, i, ((MetalTexture.View) value).handle, 0);
+			}
 			case TEXEL_BUFFER -> {
 				GpuBufferSlice slice = (GpuBufferSlice) value;
 				var format = Objects.requireNonNull(uniform.gpuFormat());
@@ -264,6 +291,7 @@ final class MetalRenderPass implements RenderPassBackend {
 
 	@Override
 	public void drawIndexedIndirect(GpuBufferSlice commands, int drawCount) {
+		if (this.encoder.readsMainWrite(commands.buffer())) this.encoder.leaveSide();
 		this.bindUniforms(drawCount);
 		Native.drawIndexedIndirect(this.enc, this.encoder.use(commands.buffer()).handle, commands.offset(), drawCount);
 	}
@@ -289,6 +317,7 @@ final class MetalRenderPass implements RenderPassBackend {
 
 	@Override
 	public void drawIndirect(GpuBufferSlice commands, int drawCount) {
+		if (this.encoder.readsMainWrite(commands.buffer())) this.encoder.leaveSide();
 		this.bindUniforms(drawCount);
 		Native.drawIndirect(this.enc, this.encoder.use(commands.buffer()).handle, commands.offset(), drawCount);
 	}
