@@ -420,10 +420,52 @@ final class OwnFrag {
 	/** The flags' configuration this frame: without uocc above -Dmcopt.own.frag.uoccMaxMp (or with the in-run probe's frag.uocc=false). */
 	private static @Nullable Config drawFlags() {
 		if (FLAGS_NO_UOCC == null) return FLAGS;
-		if (!true) return FLAGS_NO_UOCC;
+		if (UOCC_AUTO > 0) return autoUocc() ? FLAGS : FLAGS_NO_UOCC;
 		if (!SIZE_SWITCH) return FLAGS;
 		var w = net.minecraft.client.Minecraft.getInstance().getWindow();
 		return (double) w.getWidth() * w.getHeight() > UOCC_MAX_MP * 1e6 ? FLAGS_NO_UOCC : FLAGS;
+	}
+
+	/**
+	 * -Dmcopt.own.frag.uoccAuto=Q (0: off; replaces the size switch): uocc only while it hides more than Q opaque quads per megapixel of
+	 * framebuffer. Its split and pyramid cost grows with pixels, what it saves with the hidden geometry: an open view loses with it, a
+	 * view into hills, caves or a town gains. Both ways draw the same picture, so the frames can alternate: while one is in use the other
+	 * draws a frame (without) or a few (with: the marks have to catch up) every AUTO_NS, and the quads each lets through are compared.
+	 */
+	static final int UOCC_AUTO = Integer.getInteger("mcopt.own.frag.uoccAuto", 0);
+	private static final long AUTO_NS = 400_000_000L;
+	private static final int AUTO_WITH_FRAMES = 6;
+	private static boolean autoOn = true;
+	private static int autoProbe;
+	private static long autoLast, autoWith = -1, autoWithout = -1;
+
+	private static boolean autoUocc() {
+		if (autoProbe > 0) {
+			autoProbe--;
+			return !autoOn;
+		}
+		long now = System.nanoTime();
+		if (now - autoLast < AUTO_NS) return autoOn;
+		autoLast = now;
+		autoProbe = autoOn ? 0 : AUTO_WITH_FRAMES - 1;
+		return !autoOn;
+	}
+
+	/** The quads a finished cull let through (with: uocc's phase A); swapped: read from a set two frames old, so surely complete. */
+	private static void autoSample(boolean with, long quads, boolean swapped) {
+		if (with) {
+			if (!swapped) return;
+			autoWith = quads;
+			if (autoOn || autoProbe > 0 || autoWithout < 0) return;
+		} else {
+			// (without uocc the frames share one set, which the last frame's cull may be refilling: the most of the window)
+			autoWithout = swapped ? quads : Math.max(autoWithout, quads);
+			if (!autoOn || autoWith < 0) return;
+		}
+		var w = net.minecraft.client.Minecraft.getInstance().getWindow();
+		double hidden = autoWithout - autoWith, even = UOCC_AUTO * 1e-6 * w.getWidth() * w.getHeight();
+		if (autoOn ? hidden < even * 0.85 : hidden > even * 1.15) autoOn = !autoOn;
+		autoWith = autoWithout = -1;
 	}
 
 	private static @Nullable Config flags() {
@@ -469,6 +511,8 @@ final class OwnFrag {
 	private final long ctx, enc, own;
 	private long lists, args, argsAddress;
 	private int listCap, listCount;
+	/** uoccAuto: how many lists the last cull into args filled, negative without uocc (0: none yet). */
+	private int argsLists, pArgsLists;
 	/**
 	 * -Dmcopt.own.int.cullR=true: the classified cull a SIMD group per section, lanes over its records (frag_cull_s, frag_cull's list order
 	 * kept), instead of a thread per section. Not for the orders that need a section's units in turn (cutfirst's reverse, distance bins): those keep frag_cull.
@@ -517,7 +561,7 @@ final class OwnFrag {
 		this.ctx = ctx;
 		this.enc = enc;
 		this.own = own;
-		System.out.println("mcopt-own-frag: on" + (FLAGS != null ? " (" + FLAGS + ")" : " (probe modes only)") + (LISTS2 ? ", two sets of the cull's lists" : "") + (SPLIT_A ? ", phase A split around the test" : "") + (SPLIT_NEAR > 0 ? ", phase A split at " + SPLIT_NEAR + " blocks" + (NEAR_ONLY ? ", farther units tested, not drawn in phase A" : "") : "") + (TEST_LATE ? ", test after phase A's later part" : "") + (NEW_IN_A ? ", untested units in phase A" + (NEW_IN_A2 ? "'s later part" : "") : "") + (PYR_AUTO > 0 ? ", uocc pyramid coarser while >= " + PYR_AUTO + " texels wide" : "") + (SIZE_SWITCH && FLAGS_NO_UOCC != null ? ", no uocc above " + UOCC_MAX_MP + " MP" + (UOCC_MAX_MP_CORES > 0 ? " (gpu cores " + mcopt.metal.Profile.gpuCores() + " >= " + UOCC_MAX_MP_CORES + ")" : "") : UOCC_MAX_MP > 0 ? ", uocc at every size (gpu cores " + mcopt.metal.Profile.gpuCores() + " < " + UOCC_MAX_MP_CORES + ")" : ""));
+		System.out.println("mcopt-own-frag: on" + (FLAGS != null ? " (" + FLAGS + ")" : " (probe modes only)") + (LISTS2 ? ", two sets of the cull's lists" : "") + (SPLIT_A ? ", phase A split around the test" : "") + (SPLIT_NEAR > 0 ? ", phase A split at " + SPLIT_NEAR + " blocks" + (NEAR_ONLY ? ", farther units tested, not drawn in phase A" : "") : "") + (TEST_LATE ? ", test after phase A's later part" : "") + (NEW_IN_A ? ", untested units in phase A" + (NEW_IN_A2 ? "'s later part" : "") : "") + (UOCC_AUTO > 0 ? ", uocc while it hides " + UOCC_AUTO + " quads a megapixel" : "") + (PYR_AUTO > 0 ? ", uocc pyramid coarser while >= " + PYR_AUTO + " texels wide" : "") + (SIZE_SWITCH && FLAGS_NO_UOCC != null ? ", no uocc above " + UOCC_MAX_MP + " MP" + (UOCC_MAX_MP_CORES > 0 ? " (gpu cores " + mcopt.metal.Profile.gpuCores() + " >= " + UOCC_MAX_MP_CORES + ")" : "") : UOCC_MAX_MP > 0 ? ", uocc at every size (gpu cores " + mcopt.metal.Profile.gpuCores() + " < " + UOCC_MAX_MP_CORES + ")" : ""));
 	}
 
 	/**
@@ -526,8 +570,19 @@ final class OwnFrag {
 	 */
 	void cull(Config c, long f, int frameBytes, long table, long recs, long mask, int sectionCount, int listCap, GpuBufferSlice fog, int nowMs, int fadeMs,
 		int renderDistance, org.joml.Matrix4f clip) {
-		if (PIPE && c.uocc || LISTS2 && !c.uocc) this.swapSets();
+		boolean swapped = PIPE && c.uocc || LISTS2 && !c.uocc;
+		if (swapped) this.swapSets();
 		int n = lists(c);
+		if (UOCC_AUTO > 0) {
+			if (this.argsLists != 0) {
+				long quads = 0;
+				for (int i = 0, m = Math.abs(this.argsLists); i < m; i++) {
+					quads += (RawMem.getInt(this.argsAddress + i * 20L) & 0xffffffffL) / 6 * (RawMem.getInt(this.argsAddress + i * 20L + 4) & 0xffffffffL);
+				}
+				autoSample(this.argsLists > 0, quads, swapped);
+			}
+			this.argsLists = c.uocc ? n : -n;
+		}
 		if (n > this.listCount || listCap != this.listCap) {
 			long oldLists = this.lists, oldArgs = this.args;
 			if (oldLists != 0) this.terrain.later(() -> {
@@ -684,6 +739,7 @@ final class OwnFrag {
 		t = this.listsB; this.listsB = this.pListsB; this.pListsB = t;
 		t = this.bArgs; this.bArgs = this.pBArgs; this.pBArgs = t;
 		t = this.bArgsAddress; this.bArgsAddress = this.pBArgsAddress; this.pBArgsAddress = t;
+		i = this.argsLists; this.argsLists = this.pArgsLists; this.pArgsLists = i;
 		i = this.listCount; this.listCount = this.pListCount; this.pListCount = i;
 		i = this.listCap; this.listCap = this.pListCap; this.pListCap = i;
 		i = this.occVisCap; this.occVisCap = this.pOccVisCap; this.pOccVisCap = i;
