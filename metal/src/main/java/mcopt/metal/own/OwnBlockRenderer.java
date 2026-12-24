@@ -98,6 +98,8 @@ final class OwnBlockRenderer {
 	}
 
 	void tesselateBlock(BlockQuadOutput output, float x, float y, float z, OwnRegion level, BlockPos pos, BlockState blockState, BlockStateModel model, long seed) {
+		this.leafSides = this.leaves.sides(level, blockState, pos);
+		if (this.leafSides == OwnLeaves.ALL_HIDDEN) return;
 		this.random.setSeed(seed);
 		model.collectParts(this.random, this.parts);
 		if (!this.parts.isEmpty()) {
@@ -124,7 +126,14 @@ final class OwnBlockRenderer {
 		}
 	}
 
+	/** Where the faces OwnLeaves makes SOLID go. */
+	BlockQuadOutput solidOutput;
+	private final OwnLeaves leaves = OwnLeaves.current();
+	/** leaves.sides of the block being meshed. */
+	private int leafSides;
+
 	private boolean shouldRenderFace(OwnRegion level, BlockState state, Direction direction, int px, int py, int pz) {
+		if (OwnLeaves.side(this.leafSides, direction) == OwnLeaves.HIDDEN) return false;
 		return Block.shouldRenderFace(state, level.stateAt(px + direction.getStepX(), py + direction.getStepY(), pz + direction.getStepZ()), direction);
 	}
 
@@ -147,10 +156,11 @@ final class OwnBlockRenderer {
 							if (shouldRenderFace) shouldRenderFaceCache |= cacheMask;
 						}
 						if (shouldRenderFace) {
+							BlockQuadOutput faceOutput = OwnLeaves.side(this.leafSides, direction) == OwnLeaves.SOLID ? this.solidOutput : output;
 							for (int q = 0, nq = culledQuads.size(); q < nq; q++) {
 								BakedQuad quad = culledQuads.get(q);
 								this.prepareQuadAmbientOcclusion(level, state, pos, px, py, pz, quad);
-								this.putQuadWithTint(output, x, y, z, level, state, pos, quad);
+								this.putQuadWithTint(faceOutput, x, y, z, level, state, pos, quad);
 							}
 						}
 					}
@@ -186,10 +196,11 @@ final class OwnBlockRenderer {
 						if (shouldRenderFace) {
 							// the block's own state with the neighbour's light, as BlockModelLighter.getLightCoords(state, level, relativePos)
 							int lightCoords = level.lightAt(state, px + direction.getStepX(), py + direction.getStepY(), pz + direction.getStepZ());
+							BlockQuadOutput faceOutput = OwnLeaves.side(this.leafSides, direction) == OwnLeaves.SOLID ? this.solidOutput : output;
 							for (int q = 0, nq = culledQuads.size(); q < nq; q++) {
 								BakedQuad quad = culledQuads.get(q);
 								this.prepareQuadFlat(level, state, pos, px, py, pz, lightCoords, quad);
-								this.putQuadWithTint(output, x, y, z, level, state, pos, quad);
+								this.putQuadWithTint(faceOutput, x, y, z, level, state, pos, quad);
 							}
 						}
 					}

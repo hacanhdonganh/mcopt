@@ -128,6 +128,8 @@ public final class OwnMesher {
 			}
 		};
 		BlockQuadOutput opaqueQuadOutput = (x, y, z, quad, instance) -> quads.put(0, x, y, z, quad, instance);
+		if (ownRenderer != null) ownRenderer.solidOutput = opaqueQuadOutput;
+		OwnLeaves.begin(cutoutLeaves, minPos);
 		QuadInstance fluid = new QuadInstance();
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 		var smooth = ambientOcclusion && Boolean.getBoolean("mcopt.cpu.fluidSmooth") ? new mcopt.metal.cpu.FluidSmooth() : null;

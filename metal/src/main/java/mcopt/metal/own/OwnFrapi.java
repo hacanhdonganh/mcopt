@@ -11,6 +11,7 @@ import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
 
@@ -33,6 +34,9 @@ final class OwnFrapi implements OwnApi.Mesher {
 	private @Nullable VertexConsumer translucentSink;
 	private final float[] p = new float[12], uv = new float[8];
 	private final int[] abgr = new int[4], light = new int[4];
+	private final OwnLeaves leaves = OwnLeaves.current();
+	/** leaves.sides of the block being meshed. */
+	private int leafSides;
 
 	private OwnFrapi() {
 	}
@@ -48,11 +52,19 @@ final class OwnFrapi implements OwnApi.Mesher {
 
 	@Override
 	public void block(float x, float y, float z, BlockAndTintGetter level, BlockPos pos, BlockState state, BlockStateModel model, long seed) {
+		this.leafSides = this.leaves.sides(level, state, pos);
+		if (this.leafSides == OwnLeaves.ALL_HIDDEN) return;
 		this.blocks.tesselateBlock(this.emitter, x, y, z, level, pos, state, model, seed);
 	}
 
 	private void emitted(MutableQuadView quad) {
 		ChunkSectionLayer layer = quad.chunkLayer();
+		if (this.leafSides != 0) {
+			Direction face = quad.cullFace();
+			int side = face == null ? OwnLeaves.DRAWN : OwnLeaves.side(this.leafSides, face);
+			if (side == OwnLeaves.HIDDEN) return;
+			if (side == OwnLeaves.SOLID && layer == ChunkSectionLayer.CUTOUT) layer = ChunkSectionLayer.SOLID;
+		}
 		if (layer == ChunkSectionLayer.SOLID || layer == ChunkSectionLayer.CUTOUT) {
 			// what quad.buffer + BufferBuilder (BLOCK format: position, ABGR colour, uv, packed light) would store, read straight
 			// from the quad: no face normal (the BLOCK format has none), no per-vertex calls

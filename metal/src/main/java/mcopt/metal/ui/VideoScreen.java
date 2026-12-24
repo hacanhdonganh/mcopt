@@ -253,6 +253,11 @@ public final class VideoScreen extends OptionsSubScreen {
 			.withTooltip(v -> Tooltip.create(text("entitySort.info", "See-through parts of mobs, items and particles are sorted by their"
 				+ " nearest corner, so fewer of them draw over parts in front.")))
 			.create(text("entitySort", "Entity sorting"), (b, v) -> this.saveFlag(profile, "mcopt.cpu.entitySort", v)), text("entitySort", "Entity sorting"));
+		boolean leafCore = Boolean.parseBoolean(this.shown("mcopt.own.mesh.leafCore", profileDefault(profile, "mcopt.own.mesh.leafCore")));
+		list.restart(CycleButton.onOffBuilder(leafCore)
+			.withTooltip(v -> Tooltip.create(text("leafCore.info", "With see-through leaves on, leaves buried on all sides by other leaves"
+				+ " are drawn as one solid core. Faster near trees; treetops let slightly less light through their holes.")))
+			.create(text("leafCore", "Leaf culling"), (b, v) -> this.saveFlag(profile, "mcopt.own.mesh.leafCore", v)), text("leafCore", "Leaf culling"));
 		boolean rawMouse = Boolean.parseBoolean(this.shown("mcopt.mouse.raw", profileDefault(profile, "mcopt.mouse.raw")));
 		list.restart(CycleButton.onOffBuilder(rawMouse)
 			.withTooltip(v -> Tooltip.create(text("rawMouse.info", "The camera follows the mouse's own reports instead of a macOS event for"
@@ -672,6 +677,7 @@ public final class VideoScreen extends OptionsSubScreen {
 			|| changed("mcopt.cpu.fluidShape", profileDefault(Profile.name(), "mcopt.cpu.fluidShape"))
 			|| changed("mcopt.cpu.noVignette", "false")
 			|| changed("mcopt.cpu.entitySort", profileDefault(Profile.name(), "mcopt.cpu.entitySort"))
+			|| changed("mcopt.own.mesh.leafCore", profileDefault(Profile.name(), "mcopt.own.mesh.leafCore"))
 			|| changed("mcopt.mouse.raw", profileDefault(Profile.name(), "mcopt.mouse.raw"))
 			|| changed("mcopt.cpu.itemSides", profileDefault(Profile.name(), "mcopt.cpu.itemSides"))
 			|| changed("mcopt.cpu.animAll", profileDefault(Profile.name(), "mcopt.cpu.animAll"))
