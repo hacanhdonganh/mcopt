@@ -8,12 +8,17 @@
 #import <QuartzCore/CABase.h>
 #include <os/lock.h>
 #include <math.h>
-#include <stdio.h>
 
 #define MOUSE_IDLE 0.3       // seconds without a report until AppKit's events are let in again (the trackpad comes that way only)
 #define MOUSE_HOLD 0.008     // an AppKit move after a pause waits this long: the device's own reports, if it has any, replace it
-#define MOUSE_WINDOW 0.05    // calibration: motion is compared over windows of this length
-#define MOUSE_WINDOWS 24     // ... this many with enough motion
+// Finding the scale: the two motions are compared stroke by stroke, from rest to rest, because the events come later than the
+// reports and a cut in mid-motion would set them against each other. A stroke that doesn't end is cut after MOUSE_STROKE.
+#define MOUSE_REST 0.04      // seconds without either: the stroke is over
+#define MOUSE_STROKE 1.0
+#define MOUSE_COUNTS 200     // a stroke shorter than this many counts is not used
+#define MOUSE_STROKES 6
+#define MOUSE_TRAVEL 6000    // counts: the strokes used, together
+#define MOUSE_TRIAL 10
 
 static os_unfair_lock mouseLock = OS_UNFAIR_LOCK_INIT;
 static double mouseX, mouseY;        // reports since the last frame, device counts, y down
@@ -21,6 +26,8 @@ static long mouseReports;
 static dispatch_queue_t mouseQueue;
 
 static void mouseBind(GCMouse *mouse) {
+	// A trackpad is a GCMouse too, with units of its own: its moves keep coming from AppKit.
+	if ([mouse.vendorName rangeOfString:@"Trackpad" options:NSCaseInsensitiveSearch].location != NSNotFound) return;
 	mouse.handlerQueue = mouseQueue;
 	mouse.mouseInput.mouseMovedHandler = ^(GCMouseInput *input, float dx, float dy) {
 		os_unfair_lock_lock(&mouseLock);
@@ -53,13 +60,16 @@ void mc_mouse_drop(void) {
 // Main thread, once a frame before the camera turns. turning: the game has the mouse. appX/appY: AppKit's motion since the last
 // call. out: the motion to turn by, in AppKit's units. scale: AppKit units per device count, or 0 to find it from the first
 // movements, during which AppKit's motion is what turns the camera, so the sensitivity is the same before and after.
+// out[2]: 0, or something to log with out[3..5]: 1 or 2 = scale found or not (reports a second, scale, fit); 3 = the first
+// MOUSE_TRIAL seconds of motion by it (most reports in a second, seconds, moves that still came from AppKit).
 void mc_mouse_frame(int turning, double appX, double appY, double scale, double *out) {
 	static int started;
 	static __unsafe_unretained NSWindow *window;
 	static double found, lastReport, held[2], heldAt;
-	static double sx, sy, gx, gy, windowAt, sg, gg, ss;
-	static int windows;
-	static long inWindow, reports;
+	static double sx, sy, gx, gy, strokeAt, movedAt, sg, gg, ss, travel, seconds;
+	static int strokes;
+	static long inStroke, reports, inSecond, most, leaked;
+	static double secondAt, moved, lastFrame;
 	if (!started) {
 		if (!turning) return;
 		started = 1;
@@ -73,6 +83,7 @@ void mc_mouse_frame(int turning, double appX, double appY, double scale, double 
 	os_unfair_lock_unlock(&mouseLock);
 	out[0] = appX;
 	out[1] = appY;
+	out[2] = 0;
 	double now = CACurrentMediaTime(), k = scale > 0 ? scale : found;
 	if (n) lastReport = now;
 	if (!turning) {
@@ -81,37 +92,39 @@ void mc_mouse_frame(int turning, double appX, double appY, double scale, double 
 			quiet = 0;
 		}
 		held[0] = held[1] = heldAt = 0;
-		windowAt = 0;
+		sx = sy = gx = gy = strokeAt = 0;
+		inStroke = 0;
 		return;
 	}
 	if (k <= 0) {
-		if (windowAt == 0) {
-			windowAt = now;
-			sx = sy = gx = gy = 0;
-			inWindow = 0;
-			return;
+		if (appX != 0 || appY != 0 || n) {
+			if (strokeAt == 0) strokeAt = now;
+			movedAt = now;
+			sx += appX; sy += appY; gx += x; gy += y;
+			inStroke += n;
 		}
-		sx += appX; sy += appY; gx += x; gy += y;
-		inWindow += n;
-		if (now - windowAt < MOUSE_WINDOW) return;
-		windowAt = now;
-		if (hypot(gx, gy) >= 40) {
+		if (strokeAt == 0 || (now - movedAt < MOUSE_REST && now - strokeAt < MOUSE_STROKE)) return;
+		double length = hypot(gx, gy);
+		if (length >= MOUSE_COUNTS) {
 			sg += sx * gx + sy * gy;
 			gg += gx * gx + gy * gy;
 			ss += sx * sx + sy * sy;
-			windows++;
-			reports += inWindow;
+			travel += length;
+			strokes++;
+			reports += inStroke;
+			seconds += movedAt - strokeAt;
 		}
-		sx = sy = gx = gy = 0;
-		inWindow = 0;
-		if (windows >= MOUSE_WINDOWS) {
+		sx = sy = gx = gy = strokeAt = 0;
+		inStroke = 0;
+		if (strokes >= MOUSE_STROKES && travel >= MOUSE_TRAVEL) {
 			double fit = sg / sqrt(gg * ss + 1e-9);
-			printf("mcopt mouse: raw input %s, %.0f reports a second, %.4f units a count (fit %.3f)\n", fit > 0.9 ? "on" : "not matched yet",
-				reports / (windows * MOUSE_WINDOW), sg / gg, fit);
-			fflush(stdout);
-			if (fit > 0.9) found = sg / gg;
-			sg = gg = ss = 0;
-			windows = 0;
+			out[2] = fit > 0.97 ? 1 : 2;
+			out[3] = reports / seconds;
+			out[4] = sqrt(ss / gg);
+			out[5] = fit;
+			if (fit > 0.97) found = out[4];
+			sg = gg = ss = travel = seconds = 0;
+			strokes = 0;
 			reports = 0;
 		}
 		return;
@@ -128,6 +141,23 @@ void mc_mouse_frame(int turning, double appX, double appY, double scale, double 
 		held[0] = held[1] = heldAt = 0;
 		out[0] = x * k;
 		out[1] = y * k;
+		if (moved < MOUSE_TRIAL) {
+			inSecond += n;
+			leaked += appX != 0 || appY != 0;
+			if (n && now - lastFrame < 0.1) moved += now - lastFrame;
+			lastFrame = now;
+			if (now - secondAt >= 1) {
+				if (now - secondAt < 1.1 && inSecond > most) most = inSecond;
+				secondAt = now;
+				inSecond = 0;
+			}
+			if (moved >= MOUSE_TRIAL) {
+				out[2] = 3;
+				out[3] = most;
+				out[4] = moved;
+				out[5] = leaked;
+			}
+		}
 		return;
 	}
 	// Quiet so far: a trackpad's move, or a mouse's whose own report is about to arrive.
