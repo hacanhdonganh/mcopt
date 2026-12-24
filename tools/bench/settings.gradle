@@ -1,0 +1,14 @@
+pluginManagement {
+	def shared = new Properties()
+	file('../../gradle.properties').withInputStream { shared.load(it) }
+	repositories {
+		maven { url = 'https://maven.fabricmc.net/' }
+		mavenCentral()
+		gradlePluginPortal()
+	}
+	plugins {
+		id 'net.fabricmc.fabric-loom' version shared.loom_version
+	}
+}
+
+rootProject.name = 'mcopt-bench'

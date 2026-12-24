@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Where mcopt hooks into Minecraft, read from the mixin sources, and what a new version changes there.
+
+  tools/hooks                     every mixin: its config, the class and methods it changes, how
+  tools/hooks 26.4.1 26.5         only what differs: hooked classes or methods that are gone, whose code changed, or whose class
+                                  gained or lost fields (a shadow or an order of writes may no longer hold); then the shaders
+  tools/hooks 26.4.1 26.5 -v      with the changed lines of each method's bytecode
+
+The versions' jars come from Loom's cache: a build with that minecraft_version in gradle.properties (or "./gradlew -p tools/bench classes")
+puts one there. A hook that still applies can still be wrong: read every method listed as changed. "in its place" marks the hooks that
+may skip the game's own code: they apply without an error whatever that code has become, so its changes must be carried over by hand.
+"""
+import difflib, functools, json, pathlib, re, subprocess, sys, zipfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent / "metal/src/main"
+CACHE = pathlib.Path.home() / ".gradle/caches/fabric-loom/minecraftMaven/net/minecraft/minecraft-merged-deobf"
+KINDS = "Inject|Redirect|WrapOperation|WrapMethod|WrapWithCondition|ModifyArgs?|ModifyVariable|ModifyConstant|ModifyExpressionValue|ModifyReturnValue"
+
+
+def arguments(text, start):
+    """The text between the parenthesis at start and the one that closes it."""
+    depth, i, quoted = 0, start, False
+    while True:
+        c = text[i]
+        if c == '"' and text[i - 1] != "\\":
+            quoted = not quoted
+        elif not quoted:
+            depth += (c == "(") - (c == ")")
+            if depth == 0:
+                return text[start + 1:i]
+        i += 1
+
+
+def member(text, at):
+    """The name of the method or field declared after an annotation."""
+    m = re.compile(r"\s*(?:@\w+(?:\([^)]*\))?\s*|(?:public|private|protected|static|final|abstract|native)\s+)*[\w.<>\[\]?,@ ]+?\s([\w$]+)\s*[(;=]").match(text, at)
+    return m[1] if m else None
+
+
+def mixins():
+    for config in sorted((ROOT / "resources").glob("*.mixins.json")):
+        j = json.loads(config.read_text())
+        for name in j.get("client", []) + j.get("mixins", []):
+            source = ROOT / "java" / (j["package"] + "." + name).replace(".", "/")
+            text = source.with_suffix(".java").read_text()
+            imports = {i.rsplit(".", 1)[1]: i for i in re.findall(r"^import ([\w.]+);", text, re.M)}
+            a = re.search(r"^@Mixin\(", text, re.M)
+            head = arguments(text, a.end() - 1)
+            targets = re.findall(r'targets\s*=\s*\{?\s*"([^"]+)"', head)
+            for c in re.findall(r"([\w.]+)\.class", head):
+                first, *rest = c.split(".")
+                targets.append("$".join([imports.get(first, first)] + rest))
+            hooks, body = [], text[a.end():]
+            for m in re.finditer(rf"@({KINDS})\(", body):
+                args = arguments(body, m.end() - 1)
+                method = re.search(r'method\s*=\s*(\{[^}]*\}|"[^"]*")', args)
+                where = re.search(r'@At\(\s*(?:value\s*=\s*)?"(\w+)"', args)
+                target = re.search(r'target\s*=\s*"([^"]+)"', args)
+                kind = m[1] + (" in its place" if re.search(r"cancellable\s*=\s*true", args) or m[1] in ("Redirect", "WrapMethod") else "")
+                for n in re.findall(r'"([^"]+)"', method[1]) if method else []:
+                    hooks.append((kind, n, where[1] if where else "", target[1] if target else ""))
+            for m in re.finditer(r"@(Shadow|Overwrite|Accessor|Invoker)\b(\([^)]*\))?", body):
+                named = re.search(r'"([^"]+)"', m[2] or "")
+                n = named[1] if named else member(body, m.end())
+                if n and not named and m[1] in ("Accessor", "Invoker"):
+                    n = re.sub(r"^(?:\w+\$)?(?:get|set|is|call|invoke)?(\w)", lambda x: x[1].lower(), n)
+                hooks.append((m[1] + (" in its place" if m[1] == "Overwrite" else ""), n or "?", "", ""))
+            yield config.stem.replace(".mixins", ""), name, targets, hooks
+
+
+@functools.cache
+def classes(version, names):
+    """{class: {name: [(declaration, code)]}} of the classes this version has."""
+    jar = CACHE / version / f"minecraft-merged-deobf-{version}.jar"
+    if not jar.exists():
+        sys.exit(f"{version} is not in Loom's cache ({jar})")
+    text = subprocess.run(["javap", "-p", "-c", "-constants", "-cp", str(jar), *names], capture_output=True, text=True).stdout
+    return {c: members(c, t) for t in text.split("Compiled from ")[1:]
+        for c in re.findall(r"^[\w ]*?(?:class|interface|enum|record) ([\w.$]+)", t.split("\n", 1)[1])[:1]}
+
+
+def members(cls, text):
+    out = {}
+    for block in text.split("{", 1)[1].split("\n\n"):
+        lines = [l for l in block.split("\n") if l.strip() and l != "}"]
+        code = []
+        for l in lines:
+            if re.match(r"  \S", l):
+                n = re.search(r"([\w$.]+)\(|([\w$]+)(?: = .*)?;$", l)
+                static = l.strip() == "static {};"
+                name = "<clinit>" if static else (n[1] or n[2]) if n else l.strip()
+                name = "<init>" if name == cls else name
+                code = []
+                out.setdefault(name, []).append((l.strip(), code))
+            else:
+                # instruction offsets and constant pool numbers move with any change: only what they mean is compared
+                l = re.sub(r"^\s*\d+: ", "", re.sub(r"#\d+(,\s+\d+)?\s*", "", l))
+                code.append(re.sub(r"^((?:if\w*|goto(?:_w)?)\s+)\d+", r"\1", l.strip()))
+    return out
+
+
+def main():
+    verbose = "-v" in sys.argv
+    versions = [a for a in sys.argv[1:] if a != "-v"]
+    if len(versions) not in (0, 2):
+        sys.exit(__doc__)
+    config = None
+    bad = same = 0
+    found = list(mixins())
+    names = tuple(sorted({t for m in found for t in m[2] if t.startswith(("net.minecraft", "com.mojang"))}))
+    for file, name, targets, hooks in found:
+        if not versions:
+            if file != config:
+                print(f"\n{file}")
+            config = file
+            print(f"  {name} -> {', '.join(t.rsplit('.', 1)[-1] for t in targets)}")
+            for kind, method, where, target in hooks:
+                short = re.sub(r"L[\w/]+/([\w$]+);", r"\1 ", target)
+                print(f"      {kind} {method.split('(')[0]}{' at ' + where if where else ''}{' ' + short if short else ''}")
+            continue
+        for t in targets:
+            if not t.startswith(("net.minecraft", "com.mojang")):
+                continue
+            old, new = (classes(v, names).get(t) for v in versions)
+            notes = []
+            if new is None:
+                notes.append("the CLASS is gone" if old else "no such class in either version")
+            elif old is not None:
+                for n in dict.fromkeys(h[1].split("(")[0] for h in hooks):
+                    if n == "*":
+                        continue
+                    own = " (mcopt's runs in its place)" if any(h[1].split("(")[0] == n and h[0].endswith("place") for h in hooks) else ""
+                    a, b = old.get(n), new.get(n)
+                    if a and not b:
+                        notes.append(f"{n}: GONE")
+                    elif a and b and a != b:
+                        if [x[0] for x in a] != [x[0] for x in b]:
+                            notes.append(f"{n}: declaration changed: {'; '.join(x[0] for x in b)}")
+                        else:
+                            notes.append(f"{n}: code changed{own}")
+                        if verbose:
+                            lines = [[l for x in side for l in [x[0]] + x[1]] for side in (a, b)]
+                            notes += ["    " + l for l in difflib.unified_diff(*lines, lineterm="", n=2) if not l.startswith(("---", "+++"))]
+                    elif not a and not b:
+                        notes.append(f"{n}: not found in either version")
+                fields = [{x[0] for v in side.values() for x in v if "(" not in x[0] and x[0] != "static {};"} for side in (old, new)]
+                notes += [f"field gone: {f}" for f in sorted(fields[0] - fields[1])] + [f"new field: {f}" for f in sorted(fields[1] - fields[0])]
+            if notes:
+                bad += 1
+                print(f"{name} -> {t}")
+                print("\n".join("    " + n for n in notes))
+            else:
+                same += 1
+    if versions:
+        shaders = []
+        for v in versions:
+            with zipfile.ZipFile(CACHE / v / f"minecraft-merged-deobf-{v}.jar") as z:
+                shaders.append({n: z.read(n) for n in z.namelist() if n.startswith("assets/minecraft/shaders/") and not n.endswith("/")})
+        for n in sorted(shaders[0].keys() | shaders[1].keys()):
+            a, b = shaders[0].get(n), shaders[1].get(n)
+            if a != b:
+                print(f"shader {n[len('assets/minecraft/shaders/'):]}: {'new' if a is None else 'gone' if b is None else 'changed'}")
+        print(f"\n{bad} hooked classes to read, {same} unchanged between {versions[0]} and {versions[1]}")
+
+
+main()

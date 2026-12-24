@@ -1,0 +1,12 @@
+# Copy to tools/bench/local/config (the whole folder is ignored by git: the world, mods and options in it stay on this computer).
+# Relative paths are from tools/bench/local.
+BENCH_WORLD=world           # a snapshot of a world folder; every launch plays a fresh copy of it
+BENCH_MODS=mods             # the mods that go with it (MODS=0: none of them)
+BENCH_OPTIONS=options.txt   # the game's options: vsync off, max framerate 260 (unlimited), not fullscreen (pictures and sizes must match between runs)
+MODS=1
+
+# x,y,z,yaw,pitch: the start of the walk (through a village) and of the flight (over chunks not in view at the start)
+BENCH_WALK=0.5,70,0.5,0,0
+BENCH_FLY=0.5,120,0.5,0,20
+# places for the pictures compared with Compare.java, ";" between them
+BENCH_SHOTS="0.5,70,0.5,0,0;0.5,120,0.5,90,30"

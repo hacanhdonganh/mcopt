@@ -1,0 +1,12 @@
+#!/bin/zsh
+# tools/bench/series NAME ROUNDS BUILD... [-- -D...]: each build (plain, mcopt or a jar) in turn, a first session and one after it, ROUNDS
+# times over, so that a slower or warmer spell of the computer reaches all of them alike. Labels: NAME-BUILD-first1, NAME-BUILD-again1, ...
+set -eu
+name=$1 rounds=$2; shift 2
+builds=(); while [ $# -gt 0 ] && [ "$1" != -- ]; do builds+=($1); shift; done
+[ $# -gt 0 ] && shift
+for i in {1..$rounds}; do
+	for build in $builds; do
+		for session in first again; do ${0:A:h}/launch $name-${build:t:r}-$session$i $build $session "$@"; sleep 2; done
+	done
+done

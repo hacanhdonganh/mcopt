@@ -1,0 +1,67 @@
+#!/bin/zsh
+# tools/bench/launch LABEL mcopt|plain|JAR [first|again] [-D...]
+#
+# One launch of the client (about a minute) in a fresh copy of the world; results in tools/bench/local/results/LABEL.log (the pictures of
+# -Dbench.phases=shot in the folder LABEL beside it).
+#   mcopt    this checkout's build (metal/build/libs)      plain    the game without mcopt      JAR    any other build of mcopt
+#   first    what mcopt remembers in the game folder is cleared: a first session. again (default): it is kept from the last launch
+# Settings come from tools/bench/local/config (see config.example); the environment wins over it:
+#   MODS=1        with the mods of tools/bench/local/mods (0: none, the plain game or mcopt alone)
+#   VALIDATE=1    with Metal's API validation
+#   LIMIT=90      seconds until the client is stopped
+# Needs GNU timeout (Homebrew's coreutils).
+set -eu
+setopt null_glob
+here=${0:A:h} root=${0:A:h:h:h} local=${0:A:h}/local
+command -v timeout >/dev/null || { echo "timeout is missing: brew install coreutils"; exit 1; }
+[ $# -ge 2 ] || { sed -n '2,13s/^# \{0,1\}//p' $0; exit 2; }
+label=$1 what=$2; shift 2
+session=again; case ${1:-} in first|again) session=$1; shift;; esac
+[ -f $local/config ] || { echo "Make $local/config first (from tools/bench/config.example)."; exit 1; }
+validate=${VALIDATE:-0} limit=${LIMIT:-90}
+typeset -A given; for v in MODS ${(k)parameters[(I)BENCH_*]}; do (( ${(P)+v} )) && given[$v]=${(P)v}; done
+source $local/config
+for v in ${(k)given}; do typeset $v=$given[$v]; done
+world=${BENCH_WORLD:-world} settings=${BENCH_OPTIONS:-options.txt} modsDir=${BENCH_MODS:-mods}
+case $what in
+	plain) jar=;;
+	mcopt) version=$(sed -n "s/^version = '\(.*\)'$/\1/p" $root/metal/build.gradle); jar=$root/metal/build/libs/metal-$version.jar;;
+	*) jar=${what:A};;
+esac
+cd $local
+[ -f $world/level.dat ] || { echo "No world at $world."; exit 1; }
+[ -z "$jar" -o -f "$jar" ] || { echo "No build at $jar."; exit 1; }
+jps -l | grep -qiE 'devlaunch|knot|org.prismlauncher|net.minecraft' && { echo "A game is running: close it first."; exit 1; }
+
+# a game folder for each kind of run, so that what one remembers doesn't reach another
+game=$local/game-${what:t:r}-mods${MODS:-1}
+mkdir -p $game/mods $game/saves results
+[ $session = first ] && rm -rf $game/mcopt-cache $game/config/mcopt.properties
+rm -rf $game/saves/bench $game/mods/*.jar $game/screenshots/bench-*.png
+cp -Rc $world $game/saves/bench
+cp $settings $game/options.txt
+[ ${MODS:-1} = 1 ] && for m in $modsDir/*.jar; do cp -c $m $game/mods/; done
+[ -n "$jar" ] && cp $jar $game/mods/mcopt.jar
+
+flags=(-Dbench.walk=$BENCH_WALK -Dbench.fly=$BENCH_FLY -Dbench.shots=${BENCH_SHOTS:-$BENCH_WALK} -Dmcopt.edgeCap=false "$@")
+[ $validate = 1 ] && export MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_ERROR_MODE=nslog
+log=$local/results/$label.log
+# (another program using the GPU would be measured too)
+for i in {1..20}; do
+	busy=$(ioreg -r -d 1 -c IOAccelerator | sed -n 's/.*"Device Utilization %"=\([0-9]*\).*/\1/p' | head -1)
+	[ ${busy:-0} -lt 35 ] && break; sleep 1
+done
+{ echo "bench $label: $what, $session, mods ${MODS:-1}, validation $validate, $(sysctl -n machdep.cpu.brand_string), macOS $(sw_vers -productVersion), GPU busy before ${busy:-?}%"
+	[ -n "$jar" ] && echo "jar $(shasum $jar | cut -c1-12)"; echo "flags $flags"; ls $game/mods; } > $log
+quick=(--quickPlaySingleplayer bench); [[ "$*" == *bench.audit=true* ]] && quick=()
+start=$(date +%s)
+BENCH_JVM="$flags" timeout $limit $root/gradlew -p $here runClient -q --console=plain \
+	--args="--gameDir $game $quick --username Bench --width ${BENCH_WIDTH:-1920} --height ${BENCH_HEIGHT:-1080}" >> $log 2>&1 || true
+# (Gradle's client outlives a timeout: only the one started into this folder is stopped)
+pgrep -f -- "--gameDir $game" | while read p; do kill $p 2>/dev/null && echo "stopped after $limit s" >> $log; done
+rm -rf $game/saves/bench
+[[ "$*" == *bench.phases=*shot* ]] && { rm -rf results/$label; mkdir results/$label; mv $game/screenshots/bench-*.png results/$label/; }
+sed -i '' "s#$HOME#~#g" $log
+echo "## $label ($what, $session, mods ${MODS:-1}, $(( $(date +%s) - start )) s)"
+grep -aoE 'BENCH\|.*' $log | cut -c8- || true
+grep -aoiE 'submit failed.*|validation enabled|.*(failed assertion|MTLValidation|Invalid .*Metal).*|Exception in thread.*|Mixin apply .*failed.*|stopped after.*' $log | cut -c1-220 | sort | uniq -c | head -8 || true

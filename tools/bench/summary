@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""tools/bench/summary PREFIX...: the runs of tools/bench/local/results whose label is PREFIX and a number, as one table (Markdown).
+The middle value of the runs, and the lowest and highest in brackets."""
+import pathlib, re, statistics, sys
+
+results = pathlib.Path(__file__).parent / "local" / "results"
+rows = {}
+for prefix in sys.argv[1:]:
+    for f in sorted(results.glob(prefix + "*.log")):
+        if not re.fullmatch(re.escape(prefix) + r"\d+", f.stem):
+            continue
+        text = f.read_text(errors="replace")
+        for name, body in re.findall(r"BENCH\| (\w+) +(.*)", text):
+            v = rows.setdefault((prefix, name), {})
+            for k, pattern in (("fps", r"fps (\d+)"), ("1% low", r"low1% (\d+)"), ("0.1% low", r"low0\.1% (\d+)"), ("p99 ms", r"p99 ([\d.]+)"),
+                    ("p99.9 ms", r"p99\.9 ([\d.]+)"), ("worst ms", r"worst ([\d.]+)"), ("over 16.7 ms", r"over 16\.7 ms (\d+)"),
+                    ("chunks behind %", r"drawn in (\d+)%"), ("caught up s", r"all of them ([\d.]+)"), ("join s", r"after ([\d.]+) s")):
+                m = re.search(pattern, body)
+                if m:
+                    v.setdefault(k, []).append(float(m[1]))
+columns = ["fps", "1% low", "0.1% low", "p99 ms", "p99.9 ms", "worst ms", "over 16.7 ms", "chunks behind %", "caught up s", "join s"]
+print("| runs | phase | n | " + " | ".join(columns) + " |\n|" + "---|" * (len(columns) + 3))
+for (prefix, name), v in rows.items():
+    if not v:
+        continue
+    cell = lambda x: "" if not x else f"{statistics.median(x):g}" + (f" ({min(x):g}-{max(x):g})" if len(x) > 1 else "")
+    print(f"| {prefix} | {name} | {max(len(x) for x in v.values())} | " + " | ".join(cell(v.get(c)) for c in columns) + " |")

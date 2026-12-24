@@ -1,0 +1,9 @@
+{
+	"schemaVersion": 1,
+	"id": "mcopt-bench",
+	"version": "1",
+	"name": "mcopt bench",
+	"environment": "client",
+	"mixins": ["mcopt-bench.mixins.json"],
+	"depends": { "fabricloader": "*", "minecraft": "*" }
+}

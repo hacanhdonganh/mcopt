@@ -1,0 +1,25 @@
+// The benchmark mod and the client it runs in. A build of its own: mcopt is only there when its jar is in the game folder's mods, so the
+// same client measures the plain game. The game, loader and loom versions are mcopt's (gradle.properties at the root of the repository).
+plugins {
+	id 'net.fabricmc.fabric-loom'
+}
+
+def shared = new Properties()
+file('../../gradle.properties').withInputStream { shared.load(it) }
+
+version = '1'
+
+dependencies {
+	minecraft "com.mojang:minecraft:${shared.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${shared.loader_version}"
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+}
+
+// What the launcher passes with this version of the game (its version json, "arguments.jvm"): compare it again with every new version.
+tasks.withType(JavaExec).configureEach {
+	jvmArgs '-XX:ErgoHeapSizeLimit=4G', '-XX:MaxRAMPercentage=25', '-XX:+UseCompactObjectHeaders', '-XX:+AlwaysPreTouch', '-XX:+UseStringDeduplication', '-XX:+UseZGC'
+	jvmArgs((System.getenv('BENCH_JVM') ?: '').split(' ').findAll { it })
+}
