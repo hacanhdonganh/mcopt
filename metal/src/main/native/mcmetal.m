@@ -1100,6 +1100,13 @@ static void startDisplayLink(void) {
 }
 #pragma clang diagnostic pop
 
+static void startDisplayLinkOnce(void) {
+	static int started;
+	if (started) return;
+	started = 1;
+	startDisplayLink();
+}
+
 // 1 if this frame should be presented: it is the first to make some refresh, and the next one, allowing it twice the
 // usual frame interval, would miss it. Frame times jitter, so with one interval of slack the frame after a skip often came
 // in late and ~1 refresh in 11 got nothing new (55.6 presents/s at 60 Hz); two give 59.7 at the same fps.
@@ -1131,11 +1138,7 @@ static void paceWatch(id<CAMetalDrawable> drawable) {
 }
 
 int mc_pace(double margin) {
-	static int started;
-	if (!started) {
-		started = 1;
-		startDisplayLink();
-	}
+	startDisplayLinkOnce();
 	double now = CACurrentMediaTime(), anchor = nextRefresh, period = refreshPeriod, lead = gpuLatency + margin + paceExtra;
 	// The interval is the frame's own work: with the drawable wait in it, one blocked frame made the interval look like a whole
 	// refresh, so every frame was presented, so every frame blocked: the game stayed at the refresh rate until something broke it.
@@ -1149,6 +1152,84 @@ int mc_pace(double margin) {
 	if (target < pacedFor + period / 2 || now + 2 * frameInterval + lead < target) return 0;
 	pacedFor = target;
 	paceTarget = target;
+	return 1;
+}
+
+// ---- vsync: read the mouse as late as the frame can still make its refresh ----
+// With display sync on the frame rate is the display's, so what is left to choose is when a frame starts. Left to the frame
+// limiter's own clock (or to running until nextDrawable blocks) the loop drifts against the refresh: a finished frame waits up
+// to a refresh for its turn, and one that got queued behind another stays queued. Here the loop waits before it polls events,
+// until the next refresh that has no frame yet, less the time a frame takes from its poll to GPU done, less the caller's margin.
+// Idea: HedgehogWSI (MIT, github.com/masterhej/HedgehogWSI), its pacer before input sampling; none of its code is used.
+#define VP_N 128
+#define VP_RANK 3                    // the lead covers all but this many of the last VP_N frames
+// Seconds between two refreshes given up to empty the queue: the first, doubled while that doesn't help (in a window the
+// compositor itself shows every frame a refresh later) up to the last.
+#define VP_DRAIN 0.5
+#define VP_DRAIN_MAX 64.0
+static _Atomic double vpTook[VP_N];  // poll to GPU done of the last frames, without waits for a drawable (seconds)
+static _Atomic unsigned vpHead;
+static _Atomic int vpBehind;         // frames in a row shown a refresh or more after the one they were started for
+static _Atomic double vpDrainGap = VP_DRAIN;
+static double vpStart, vpTarget, vpDrained;  // render thread: when this frame started, the refresh it is for, the last drain
+
+// Called where a frame's present is encoded: learns from when the frame is finished and when it is shown.
+static void vpWatch(id<MTLCommandBuffer> cb, id<CAMetalDrawable> drawable) {
+	double start = vpStart, target = vpTarget, period = refreshPeriod, waited = drawableWait;
+	if (start <= 0) return;
+	vpStart = 0;
+	drawableWait = 0;
+	[cb addCompletedHandler:^(id<MTLCommandBuffer> b) {
+		double took = b.GPUEndTime - start - waited;
+		if (took > 0 && took < 0.25) vpTook[vpHead++ % VP_N] = took;
+	}];
+	[drawable addPresentedHandler:^(id<MTLDrawable> d) {
+		double shown = d.presentedTime;
+		if (shown <= 0) return;
+		if (shown - target > period * 0.5) {
+			vpBehind++;
+		} else {
+			vpBehind = 0;
+			vpDrainGap = VP_DRAIN;
+		}
+	}];
+}
+
+static double vpCost(void) {
+	double top[VP_RANK + 1] = {0};
+	for (int i = 0; i < VP_N; i++) {
+		double t = vpTook[i];
+		for (int k = 0; k <= VP_RANK; k++) if (t > top[k]) { double x = top[k]; top[k] = t; t = x; }
+	}
+	return top[VP_RANK];
+}
+
+void mc_sleep_precise(int64_t ns);
+
+// Waits; 1 if it paced this frame, 0 if the caller's frame limit has to (limit: frames a second, below the refresh rate; or no
+// refreshes lately).
+int mc_vsync_wait(int limit, double margin) {
+	startDisplayLinkOnce();
+	double now = CACurrentMediaTime(), anchor = nextRefresh, period = refreshPeriod;
+	if (period <= 0 || now - anchor > 0.25 || limit * period < 0.98) {
+		vpStart = 0;
+		return 0;
+	}
+	double cost = vpCost(), lead = cost + margin;
+	if (lead > period * 2) lead = period * 2;
+	double first = anchor + ceil((now + lead - anchor) / period - 0.001) * period;
+	double next = anchor + round((vpTarget + period - anchor) / period) * period;
+	// A frame is queued ahead of every new one: leave it one refresh, and the queue is empty again.
+	if (vpBehind >= 3 && now - vpDrained > vpDrainGap && cost < period * 1.2) {
+		next += period;
+		vpDrained = now;
+		vpDrainGap = fmin(vpDrainGap * 2, VP_DRAIN_MAX);
+		vpBehind = 0;
+	}
+	double target = next > first && next - first < period * 4 ? next : first;
+	mc_sleep_precise((int64_t) ((target - lead - now) * 1e9));
+	vpTarget = target;
+	vpStart = CACurrentMediaTime();
 	return 1;
 }
 
@@ -1196,6 +1277,7 @@ void mc_present(Enc *enc, id<CAMetalDrawable> drawable, id<MTLTexture> src) {
 		double encodedAt = CACurrentMediaTime();
 		[cmd(enc) addCompletedHandler:^(id<MTLCommandBuffer> b) { gpuLatency += (CACurrentMediaTime() - encodedAt - gpuLatency) * 0.1; }];
 		paceWatch(drawable);
+		vpWatch(cmd(enc), drawable);
 		[cmd(enc) presentDrawable:drawable];
 	}
 }
