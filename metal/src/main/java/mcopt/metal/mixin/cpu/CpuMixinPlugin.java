@@ -20,6 +20,7 @@ public final class CpuMixinPlugin implements IMixinConfigPlugin {
 		if (name.startsWith("Leash")) return Cpu.LEASH;
 		if (name.startsWith("ModelCube")) return Boolean.getBoolean("mcopt.cpu.cube");
 		if (name.startsWith("DynLight")) return Boolean.getBoolean("mcopt.cpu.dynLight");
+		if (name.startsWith("ParticleMove")) return Boolean.getBoolean("mcopt.cpu.particleMove");  // (before "Particle", which would take it)
 		if (name.startsWith("Particle")) return Boolean.getBoolean("mcopt.cpu.particles");
 		if (name.startsWith("ItemSideMerge")) return Boolean.getBoolean("mcopt.cpu.itemSides");  // (before "Item", which would take it)
 		if (name.startsWith("Item")) return Boolean.getBoolean("mcopt.cpu.items") || Boolean.getBoolean("mcopt.own.int.animVisible") || Boolean.getBoolean("mcopt.cpu.animAll");  // (also AnimVisible's and AnimAll's marks)
@@ -31,6 +32,7 @@ public final class CpuMixinPlugin implements IMixinConfigPlugin {
 		if (name.startsWith("Weather")) return Boolean.getBoolean("mcopt.cpu.weather");
 		if (name.startsWith("FogOcclusion")) return Boolean.getBoolean("mcopt.cpu.fogOcclusion") || Boolean.getBoolean("mcopt.own.sphereFog");
 		if (name.startsWith("BlockEntityCull")) return Boolean.getBoolean("mcopt.cpu.blockEntityCull");
+		if (name.startsWith("SectionBudget")) return Integer.getInteger("mcopt.cpu.sectionBudgetUs", 0) > 0;
 		if (name.startsWith("SectionQueue")) return Boolean.getBoolean("mcopt.cpu.sectionQueue");
 		if (name.startsWith("EntitySort")) return Boolean.getBoolean("mcopt.cpu.entitySort");
 		if (name.startsWith("VertexSort")) return Boolean.getBoolean("mcopt.cpu.vertexSort");

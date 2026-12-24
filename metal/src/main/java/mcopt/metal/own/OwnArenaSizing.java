@@ -16,12 +16,34 @@ final class OwnArenaSizing {
 	private static final boolean REMEMBER = Boolean.getBoolean("mcopt.own.arena.remember");
 	/** The most units any level of this session used. */
 	private static long peakUnits;
+	/** The same for the units' records (mcopt-cache/records), which also size the draw lists: grown while playing, a doubling of the lists
+	 * (up to 145 MB of new buffers) held one frame 15-37 ms until the GPU had them mapped. */
+	static final int FIRST_RECORDS = 1 << 16;
+	private static long peakRecords;
 
 	private OwnArenaSizing() {
 	}
 
-	private static Path file() {
-		return FabricLoader.getInstance().getGameDir().resolve("mcopt-cache").resolve("arena");
+	private static Path file(String name) {
+		return FabricLoader.getInstance().getGameDir().resolve("mcopt-cache").resolve(name);
+	}
+
+	private static long read(String name) {
+		if (!REMEMBER) return 0;
+		try {
+			return Long.parseLong(Files.readString(file(name)).trim());
+		} catch (IOException | NumberFormatException e) {
+			return 0;
+		}
+	}
+
+	private static void write(String name, long value) {
+		try {
+			Files.createDirectories(file(name).getParent());
+			Files.writeString(file(name), Long.toString(value));
+		} catch (IOException e) {
+			// (the next session grows again)
+		}
 	}
 
 	/** The capacity that growth from LOGICAL_INITIAL_UNITS ends at for used units: doubled while under an eighth is free, 2 GB at most. */
@@ -33,24 +55,29 @@ final class OwnArenaSizing {
 
 	/** The units to reserve for what the last session used; 0 when unknown. */
 	static int remembered(int unitBytes) {
-		if (!REMEMBER) return 0;
-		try {
-			return capacityFor(Long.parseLong(Files.readString(file()).trim()), unitBytes);
-		} catch (IOException | NumberFormatException e) {
-			return 0;
-		}
+		long used = read("arena");
+		return used > 0 ? capacityFor(used, unitBytes) : 0;
+	}
+
+	/** The records to start with: what the last session used with an eighth free, 4M (128 MB) at most; first when unknown. */
+	static int records(int first) {
+		long used = read("records"), cap = first;
+		while (used > cap / 8 * 7 && cap < 1 << 22) cap *= 2;
+		return (int) cap;
 	}
 
 	/** A level used up to units of the arena. */
 	static synchronized void used(long units) {
 		if (!REMEMBER || units <= peakUnits) return;
 		peakUnits = units;
-		try {
-			Files.createDirectories(file().getParent());
-			Files.writeString(file(), Long.toString(units));
-		} catch (IOException e) {
-			// (the next session grows its arena again)
-		}
+		write("arena", units);
+	}
+
+	/** A level used up to n records. */
+	static synchronized void usedRecords(long n) {
+		if (!REMEMBER || n <= peakRecords) return;
+		peakRecords = n;
+		write("records", n);
 	}
 
 	/** renderDistance is the configured option, not the server's transient join-time limit. */

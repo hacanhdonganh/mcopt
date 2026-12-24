@@ -441,7 +441,7 @@ public final class OwnTerrain {
 		this.arenaAddress = OwnNative.contents(this.arenaBuffer);
 		this.quadAlloc = new OwnAlloc(quads);
 		if (OwnPosTable.ON && this.quadAlloc.alloc(OwnPosTable.UNITS) != 0) throw new IllegalStateException("exactPos: the position table must be the arena's first units");
-		int recs = 1 << 16;
+		int recs = OwnArenaSizing.records(OwnArenaSizing.FIRST_RECORDS);
 		this.recBuffer = OwnNative.buffer(this.ctx, (long) recs * REC_BYTES, true);
 		this.recAddress = OwnNative.contents(this.recBuffer);
 		this.recAlloc = new OwnAlloc(recs);
@@ -449,7 +449,8 @@ public final class OwnTerrain {
 		this.slotMesh = new OwnMesh[0];
 		this.growSlots(1 << 14);
 		this.listCap = 0;
-		this.growLists(1 << 15);
+		this.firstLists = OwnArenaSizing.records(1 << 15);
+		this.growLists(this.firstLists);
 		for (int i = 0; i < RING_N; i++) {
 			this.rArgs[i] = OwnNative.buffer(this.ctx, 128, 2);
 			this.rArgsAddress[i] = OwnNative.contents(this.rArgs[i]);
@@ -1109,13 +1110,14 @@ public final class OwnTerrain {
 			capBefore = this.quadAlloc.capacity();
 			OwnArenaSizing.used(this.quadAlloc.takePeak());
 		}
+		OwnArenaSizing.usedRecords(this.recAlloc.takePeak());
 		int meshesBefore = this.meshes.size();
 		MetalBridge.waitIdle(this.encoder);
 		this.processEvents();
 		for (Object m : new java.util.ArrayList<>(this.meshes.keySet())) this.release(m);
 		this.runDeferredNow();
 		// (the lists back to their first size: a level's high-water mark isn't kept for the next; they grow again as needed)
-		if (this.listCap > 1 << 15) this.growLists(1 << 15);
+		if (this.listCap > this.firstLists) this.growLists(this.firstLists);
 		this.runDeferredNow();
 		boolean renewed = this.renewArena();
 		long used, cap, recUsed, recCap;
@@ -1877,6 +1879,9 @@ public final class OwnTerrain {
 		this.prevVis = OwnNative.buffer(this.ctx, this.visWords * 4L, false);
 		this.curVis = OwnNative.buffer(this.ctx, this.visWords * 4L, false);
 	}
+
+	/** The lists' size at a level's start: 32K, or what the last session needed (OwnArenaSizing.records). */
+	private int firstLists = 1 << 15;
 
 	private void growLists(int cap) {
 		for (int i = 0; i < RING_N; i++) {

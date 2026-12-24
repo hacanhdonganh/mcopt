@@ -105,6 +105,13 @@ public final class AnimVisible {
 	private static volatile @Nullable Index index;
 	/** Sections whose current mesh uses animated sprites, with them (any thread writes: RenderSection.setSectionMesh / reset). */
 	private static final Map<SectionRenderDispatcher.RenderSection, Mask> SECTIONS = new ConcurrentHashMap<>();
+	/** Changes of SECTIONS, each counted after it is made. */
+	private static final java.util.concurrent.atomic.AtomicInteger CHANGES = new java.util.concurrent.atomic.AtomicInteger();
+	/** Render thread: SECTIONS as arrays (RenderSection.index, mask), made when it has changed: the walk of each tick then only touches the
+	 * sections seen since the last one, not every section's object. */
+	private static int[] flatIndex = new int[0];
+	private static Mask[] flatMask = new Mask[0];
+	private static int flatCount, flatChanges = -1;
 	/** Render thread: the blocks atlas's animation ticks so far; what's shown is stamped with it (shown since the last tick: stamp == tick). */
 	static int tick;
 	/** Render thread, inside the blocks atlas's cycleAnimationFrames: this tick's verdict. */
@@ -164,6 +171,7 @@ public final class AnimVisible {
 		Mask m = mesh instanceof MeshMask h ? h.mcopt$animMask() : null;
 		if (m == null) SECTIONS.remove(section);
 		else SECTIONS.put(section, m);
+		CHANGES.incrementAndGet();
 	}
 
 	// ---- outside the terrain (render thread) ----
@@ -184,10 +192,10 @@ public final class AnimVisible {
 		if (active.length != words) active = new long[words];
 		else java.util.Arrays.fill(active, 0);
 		boolean all = x == null;
-		for (Map.Entry<SectionRenderDispatcher.RenderSection, Mask> e : SECTIONS.entrySet()) {
-			if (all) break;
-			if (!OwnVisible.seenSince(e.getKey(), tick)) continue;
-			Mask m = e.getValue();
+		if (!all) flatten();
+		for (int i = 0; i < flatCount && !all; i++) {
+			if (!OwnVisible.seenSince(flatIndex[i], tick)) continue;
+			Mask m = flatMask[i];
 			if (m.index() != x || m.bits() == null) {
 				all = true;
 				break;
@@ -197,6 +205,23 @@ public final class AnimVisible {
 		}
 		allActive = all;
 		managing = true;
+	}
+
+	private static void flatten() {
+		int changes = CHANGES.get();
+		if (changes == flatChanges) return;
+		int n = 0, old = flatCount;
+		for (Map.Entry<SectionRenderDispatcher.RenderSection, Mask> e : SECTIONS.entrySet()) {
+			if (n == flatIndex.length) {
+				flatIndex = java.util.Arrays.copyOf(flatIndex, Math.max(1024, n * 2));
+				flatMask = java.util.Arrays.copyOf(flatMask, flatIndex.length);
+			}
+			flatIndex[n] = e.getKey().index;
+			flatMask[n++] = e.getValue();
+		}
+		if (n < old) java.util.Arrays.fill(flatMask, n, old, null);
+		flatCount = n;
+		flatChanges = changes;
 	}
 
 	/** cycleAnimationFrames ended: what's shown from now on counts for the next tick. */

@@ -57,9 +57,8 @@ public final class OwnVisible {
 		animTick = tick;
 	}
 
-	/** Render thread (AnimVisible): section is in vanilla's visible list now or was put in it since animation tick (inclusive). */
-	static boolean seenSince(SectionRenderDispatcher.RenderSection section, int tick) {
-		int i = section.index;
+	/** Render thread (AnimVisible): the section of index i is in vanilla's visible list now or was put in it since animation tick (inclusive). */
+	static boolean seenSince(int i, int tick) {
 		return i < stamp.length && (stamp[i] == generation || seenTick[i] >= tick);
 	}
 
