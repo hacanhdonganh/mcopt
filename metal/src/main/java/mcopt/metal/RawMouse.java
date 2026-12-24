@@ -38,7 +38,7 @@ public final class RawMouse {
 	private static void log(int note, double a, double b, double c) {
 		System.out.println("mcopt mouse: " + (note == 3
 			? String.format(Locale.ROOT, "up to %.0f reports a second; in %.0f s of turning %.0f frames still got moves from macOS", a, b, c)
-			: String.format(Locale.ROOT, "raw input %s: %.0f reports a second, scale %.4f, fit %.3f", note == 1 ? "on" : "not matched yet", a, b, c)));
+			: String.format(Locale.ROOT, "raw input %s: %.0f reports a second, scale measured %.4f, %.0f of 7 strokes agree", note == 1 ? "on" : "not matched yet", a, b, c)));
 	}
 
 	public static double dx() {

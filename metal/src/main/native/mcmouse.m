@@ -16,8 +16,13 @@
 #define MOUSE_REST 0.04      // seconds without either: the stroke is over
 #define MOUSE_STROKE 1.0
 #define MOUSE_COUNTS 200     // a stroke shorter than this many counts is not used
-#define MOUSE_STROKES 6
+#define MOUSE_STROKES 7
 #define MOUSE_TRAVEL 6000    // counts: the strokes used, together
+// Each stroke gives a scale and the middle one is taken, if most strokes agree with it; a stroke that lost events on either side
+// is outvoted instead of shifting the result (one session turned 5% too fast that way). If they don't agree, the next ones are tried.
+#define MOUSE_AGREE 0.015
+#define MOUSE_AGREEING 5
+#define MOUSE_ONE 0.02       // this close to 1 it is 1: macOS passes the counts on unchanged, the rest is the measurement's error
 #define MOUSE_TRIAL 10
 
 static os_unfair_lock mouseLock = OS_UNFAIR_LOCK_INIT;
@@ -60,13 +65,13 @@ void mc_mouse_drop(void) {
 // Main thread, once a frame before the camera turns. turning: the game has the mouse. appX/appY: AppKit's motion since the last
 // call. out: the motion to turn by, in AppKit's units. scale: AppKit units per device count, or 0 to find it from the first
 // movements, during which AppKit's motion is what turns the camera, so the sensitivity is the same before and after.
-// out[2]: 0, or something to log with out[3..5]: 1 or 2 = scale found or not (reports a second, scale, fit); 3 = the first
+// out[2]: 0, or something to log with out[3..5]: 1 or 2 = scale found or not (reports a second, scale measured, strokes that agree); 3 = the first
 // MOUSE_TRIAL seconds of motion by it (most reports in a second, seconds, moves that still came from AppKit).
 void mc_mouse_frame(int turning, double appX, double appY, double scale, double *out) {
 	static int started;
 	static __unsafe_unretained NSWindow *window;
 	static double found, lastReport, held[2], heldAt;
-	static double sx, sy, gx, gy, strokeAt, movedAt, sg, gg, ss, travel, seconds;
+	static double sx, sy, gx, gy, strokeAt, movedAt, travel, seconds, scales[MOUSE_STROKES];
 	static int strokes;
 	static long inStroke, reports, inSecond, most, leaked;
 	static double secondAt, moved, lastFrame;
@@ -106,24 +111,29 @@ void mc_mouse_frame(int turning, double appX, double appY, double scale, double 
 		if (strokeAt == 0 || (now - movedAt < MOUSE_REST && now - strokeAt < MOUSE_STROKE)) return;
 		double length = hypot(gx, gy);
 		if (length >= MOUSE_COUNTS) {
-			sg += sx * gx + sy * gy;
-			gg += gx * gx + gy * gy;
-			ss += sx * sx + sy * sy;
+			scales[strokes++ % MOUSE_STROKES] = (sx * gx + sy * gy) / (length * length);
 			travel += length;
-			strokes++;
 			reports += inStroke;
 			seconds += movedAt - strokeAt;
 		}
 		sx = sy = gx = gy = strokeAt = 0;
 		inStroke = 0;
 		if (strokes >= MOUSE_STROKES && travel >= MOUSE_TRAVEL) {
-			double fit = sg / sqrt(gg * ss + 1e-9);
-			out[2] = fit > 0.97 ? 1 : 2;
+			double middle = 0;
+			int agreeing = 0;
+			for (int i = 0; i < MOUSE_STROKES; i++) {
+				int below = 0;
+				for (int j = 0; j < MOUSE_STROKES; j++) below += scales[j] < scales[i] || (scales[j] == scales[i] && j < i);
+				if (below == MOUSE_STROKES / 2) middle = scales[i];
+			}
+			for (int i = 0; i < MOUSE_STROKES; i++) agreeing += fabs(scales[i] - middle) <= MOUSE_AGREE * middle;
+			int good = middle > 0 && agreeing >= MOUSE_AGREEING;
+			out[2] = good ? 1 : 2;
 			out[3] = reports / seconds;
-			out[4] = sqrt(ss / gg);
-			out[5] = fit;
-			if (fit > 0.97) found = out[4];
-			sg = gg = ss = travel = seconds = 0;
+			out[4] = middle;
+			out[5] = agreeing;
+			if (good) found = fabs(middle - 1) <= MOUSE_ONE ? 1 : middle;
+			travel = seconds = 0;
 			strokes = 0;
 			reports = 0;
 		}
