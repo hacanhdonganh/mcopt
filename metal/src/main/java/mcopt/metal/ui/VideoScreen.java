@@ -253,6 +253,11 @@ public final class VideoScreen extends OptionsSubScreen {
 			.withTooltip(v -> Tooltip.create(text("entitySort.info", "See-through parts of mobs, items and particles are sorted by their"
 				+ " nearest corner, so fewer of them draw over parts in front.")))
 			.create(text("entitySort", "Entity sorting"), (b, v) -> this.saveFlag(profile, "mcopt.cpu.entitySort", v)), text("entitySort", "Entity sorting"));
+		boolean rawMouse = Boolean.parseBoolean(this.shown("mcopt.mouse.raw", profileDefault(profile, "mcopt.mouse.raw")));
+		list.restart(CycleButton.onOffBuilder(rawMouse)
+			.withTooltip(v -> Tooltip.create(text("rawMouse.info", "The camera follows the mouse's own reports instead of a macOS event for"
+				+ " each. Turning stays fast with mice that report 1000 to 8000 times a second. Pointer acceleration no longer applies.")))
+			.create(text("rawMouse", "Raw mouse input"), (b, v) -> this.saveFlag(profile, "mcopt.mouse.raw", v)), text("rawMouse", "Raw mouse input"));
 		boolean itemSides = Boolean.parseBoolean(this.shown("mcopt.cpu.itemSides", profileDefault(profile, "mcopt.cpu.itemSides")));
 		list.restart(CycleButton.onOffBuilder(itemSides)
 			.withTooltip(v -> Tooltip.create(text("itemSides.info", "The edges of flat items are built from far fewer pieces. They look the"
@@ -667,6 +672,7 @@ public final class VideoScreen extends OptionsSubScreen {
 			|| changed("mcopt.cpu.fluidShape", profileDefault(Profile.name(), "mcopt.cpu.fluidShape"))
 			|| changed("mcopt.cpu.noVignette", "false")
 			|| changed("mcopt.cpu.entitySort", profileDefault(Profile.name(), "mcopt.cpu.entitySort"))
+			|| changed("mcopt.mouse.raw", profileDefault(Profile.name(), "mcopt.mouse.raw"))
 			|| changed("mcopt.cpu.itemSides", profileDefault(Profile.name(), "mcopt.cpu.itemSides"))
 			|| changed("mcopt.cpu.animAll", profileDefault(Profile.name(), "mcopt.cpu.animAll"))
 			|| changed("mcopt.own.int.animVisible", profileDefault(Profile.name(), "mcopt.own.int.animVisible"));

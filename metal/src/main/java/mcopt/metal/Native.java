@@ -86,6 +86,8 @@ final class Native {
 	private static final MethodHandle PACE_ADAPT = fn("mc_pace_adapt", false, null, JAVA_INT);
 	private static final MethodHandle PACE = fn("mc_pace", false, JAVA_INT, JAVA_DOUBLE);
 	private static final MethodHandle VSYNC_WAIT = fn("mc_vsync_wait", false, JAVA_INT, JAVA_INT, JAVA_DOUBLE);
+	private static final MethodHandle MOUSE_FRAME = fn("mc_mouse_frame", false, null, JAVA_INT, JAVA_DOUBLE, JAVA_DOUBLE, JAVA_DOUBLE, JAVA_LONG);
+	private static final MethodHandle MOUSE_DROP = fn("mc_mouse_drop", false, null);
 	private static final MethodHandle SLEEP_PRECISE = fn("mc_sleep_precise", false, null, JAVA_LONG);
 
 	private Native() {
@@ -198,6 +200,8 @@ final class Native {
 	static int presentQueued(long enc, long drawable, long texture) { try { return (int) PRESENT_QUEUED.invokeExact(enc, drawable, texture); } catch (Throwable t) { throw rethrow(t); } }
 	static int presentQueuedAcquire(long enc, long layer, long texture) { try { return (int) PRESENT_QUEUED_ACQUIRE.invokeExact(enc, layer, texture); } catch (Throwable t) { throw rethrow(t); } }
 	static void paceAdapt(int on) { try { PACE_ADAPT.invokeExact(on); } catch (Throwable t) { throw rethrow(t); } }
+	static void mouseFrame(boolean turning, double appX, double appY, double scale, long out) { try { MOUSE_FRAME.invokeExact(turning ? 1 : 0, appX, appY, scale, out); } catch (Throwable t) { throw rethrow(t); } }
+	static void mouseDrop() { try { MOUSE_DROP.invokeExact(); } catch (Throwable t) { throw rethrow(t); } }
 	static void sleepPrecise(long ns) { try { SLEEP_PRECISE.invokeExact(ns); } catch (Throwable t) { throw rethrow(t); } }
 	static boolean vsyncWait(int limit, double marginSeconds) { try { return (int) VSYNC_WAIT.invokeExact(limit, marginSeconds) != 0; } catch (Throwable t) { throw rethrow(t); } }
 	static boolean pace(double marginSeconds) { try { return (int) PACE.invokeExact(marginSeconds) != 0; } catch (Throwable t) { throw rethrow(t); } }
