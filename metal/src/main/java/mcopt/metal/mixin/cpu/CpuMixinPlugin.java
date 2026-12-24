@@ -19,7 +19,7 @@ public final class CpuMixinPlugin implements IMixinConfigPlugin {
 		String name = mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1);
 		if (name.startsWith("Leash")) return Cpu.LEASH;
 		if (name.startsWith("ModelCube")) return Boolean.getBoolean("mcopt.cpu.cube");
-		if (name.startsWith("DynLight")) return Boolean.getBoolean("mcopt.cpu.dynLight");
+		if (name.startsWith("DynLight")) return Boolean.getBoolean("mcopt.cpu.dynLight") && present(targetClassName);
 		if (name.startsWith("ParticleMove")) return Boolean.getBoolean("mcopt.cpu.particleMove");  // (before "Particle", which would take it)
 		if (name.startsWith("Particle")) return Boolean.getBoolean("mcopt.cpu.particles");
 		if (name.startsWith("ItemSideMerge")) return Boolean.getBoolean("mcopt.cpu.itemSides");  // (before "Item", which would take it)
@@ -50,11 +50,17 @@ public final class CpuMixinPlugin implements IMixinConfigPlugin {
 		if (name.startsWith("FluidShape")) return Boolean.getBoolean("mcopt.cpu.fluidShape");
 		if (name.startsWith("StagedDirect")) return Boolean.getBoolean("mcopt.cpu.stagedDirect");
 		if (name.startsWith("StagedKeep")) return Integer.getInteger("mcopt.cpu.stagedKeep", 0) > 0;
-		if (name.startsWith("MinimapReuse")) return mcopt.metal.cpu.MinimapReuse.ON;
+		if (name.startsWith("MinimapReuse")) return mcopt.metal.cpu.MinimapReuse.ON && present(targetClassName);
 		if (name.startsWith("Text")) return Boolean.getBoolean("mcopt.cpu.text");
 		if (name.startsWith("MeshThreads")) return !System.getProperty("mcopt.cpu.meshThreads", "off").equals("off");
 		return false;
 	}
+
+	/** Whether another mod's class is there: without that mod (or with a version that has no such class) its mixin stops the game at launch. */
+	private static boolean present(String className) {
+		return CpuMixinPlugin.class.getClassLoader().getResource(className.replace('.', '/') + ".class") != null;
+	}
+
 	@Override public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) { }
 	@Override public List<String> getMixins() { return null; }
 	@Override public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) { }
