@@ -53,7 +53,7 @@ for i in {1..20}; do
 done
 { echo "bench $label: $what, $session, mods ${MODS:-1}, validation $validate, $(sysctl -n machdep.cpu.brand_string), macOS $(sw_vers -productVersion), GPU busy before ${busy:-?}%"
 	[ -n "$jar" ] && echo "jar $(shasum $jar | cut -c1-12)"; echo "flags $flags"; ls $game/mods; } > $log
-quick=(--quickPlaySingleplayer bench); [[ "$*" == *bench.audit=true* ]] && quick=()
+quick=(--quickPlaySingleplayer bench); [[ "$*" == *bench.audit=true* || "$*" == *bench.title=* ]] && quick=()
 start=$(date +%s)
 BENCH_JVM="$flags" timeout $limit $root/gradlew -p $here runClient -q --console=plain \
 	--args="--gameDir $game $quick --username Bench --width ${BENCH_WIDTH:-1920} --height ${BENCH_HEIGHT:-1080}" >> $log 2>&1 || true

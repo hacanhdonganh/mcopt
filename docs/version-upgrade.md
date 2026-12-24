@@ -203,13 +203,13 @@ MODS=0 tools/bench/launch thu mcopt first -Dbench.phases=spin  # một lượt l
 
 `plain` là Minecraft gốc với đúng các mod đó, không có mcopt. Mỗi lượt khoảng một phút, chơi trên một bản chép mới của world. Các bản được chạy xen kẽ vì máy có lúc nhanh lúc chậm; chỉ so các lượt cùng loạt.
 
-Trong lúc đo: cắm điện, không mở game khác, không chạy việc nặng, cửa sổ game ở trước (dòng kết quả phải ghi `focus true`).
+Trong lúc đo: cắm điện, không mở game khác, không chạy việc nặng, đóng IDE và trình duyệt (chúng dùng thêm 1–2 nhân là `join s` tăng 1–3 giây), cửa sổ game ở trước (dòng kết quả phải ghi `focus true`).
 
 ### 7.2 Kịch bản
 
 | Pha | Kịch bản | Đo gì |
 |---|---|---|
-| `join` | Từ tick đầu trong world tới khi section cuối trong tầm nhìn đã vẽ | tốc độ hiện chunk khi vào |
+| `join` | Từ tick đầu trong world tới khi section cuối trong tầm nhìn đã vẽ | tốc độ hiện chunk khi vào. `-Dbench.phases=join` chỉ đo pha này, `-Dbench.title=8` mở world từ màn hình chính, `-Dbench.trace=true` in dòng thời gian và CPU từng nhóm luồng |
 | `walk` | Đi 0,216 khối/tick (tốc độ đi bộ) trong 200 tick qua làng, nhìn hơi lên, nhiều lá cây | khung hình lúc chơi thường |
 | `fly` | Bay 1,5 khối/tick (30 khối/giây) trong 200 tick ở độ cao 110, chunk mới vào liên tục | khung khựng; `chunks behind %`: phần tick còn section chưa vẽ; `caught up s`: bao lâu sau khi dừng thì đủ |
 | `spin`, `still` | Quay 90 độ/giây, đứng yên | tùy chọn |
@@ -252,7 +252,7 @@ Cấu hình của baseline: M2 Pro (16 nhân GPU, 16 GB), macOS 27.4, trong cử
 Đọc bảng này:
 
 - Frametime và khung khựng của mcopt thấp hơn gốc ở cả hai pha, trừ một khung 46–49 ms còn gặp ở phiên đầu.
-- **Hiện chunk khi vào world chậm hơn gốc khoảng 0,5–0,8 giây.** Đây là chỗ mcopt chưa đạt tiêu chí của mục 9 ngay ở 26.4.1; xem mục 10.
+- **Hiện chunk khi vào world chậm hơn gốc khoảng 0,5–0,8 giây** khi world mở thẳng từ lúc khởi động (cách đo của bảng). Mở từ màn hình chính như khi chơi (`-Dbench.title=8`, 5 lượt xen kẽ, máy yên): mcopt 4,38 giây (4,22–4,62), gốc 4,24 (4,06–4,26). Xem mục 10.
 - Hình, đo riêng với `MODS=0`: tỉ lệ điểm ảnh lệch quá 2/255 giữa hai lần chạy bản gốc là 0,15–0,62%; mcopt mặc định 1,4–6,0%, gần hết do ánh sáng mượt tốt hơn và lõi lá; tắt các khác biệt cố ý thì còn 0,34–0,48%, là vài điểm ảnh ở mép cỏ.
 
 ### 7.4 Còn thiếu
@@ -295,7 +295,7 @@ So trên cùng loạt, cùng điều kiện, ít nhất 3 vòng, lấy giá tr�
 |---|---|---|
 | p99, p99.9 (`walk`, `fly`) | thấp hơn, cả phiên đầu lẫn phiên sau | giá trị giữa không cao hơn quá 10% (p99) và 20% (p99.9), hoặc giải thích được bằng thay đổi của bản gốc |
 | Khung khựng: số khung trên 16,7 ms, khung tệ nhất | không nhiều hơn | không nhiều hơn |
-| Hiện chunk: `join s`, `chunks behind %`, `caught up s` | không chậm hơn (`join s` ở 26.4.1 chưa đạt) | không chậm hơn quá 10% |
+| Hiện chunk: `join s`, `chunks behind %`, `caught up s` | không chậm hơn (`join s` ở 26.4.1 chưa đạt, mục 7.3) | không chậm hơn quá 10% |
 | Hình | mục 6 đạt | không có khác biệt mới |
 | Metal validation | không lỗi ở phiên đầu và phiên sau | |
 | Log | không `submit failed`, không ngoại lệ, không cảnh báo mới của mcopt | |
@@ -307,5 +307,10 @@ Các ngưỡng trên lấy từ độ lệch giữa những lượt lặp của 
 ## 10. Việc biết trước cho lần nâng tới
 
 - `mixin/edge/GenSignalMixin` vẫn liệt kê `generateBiomes`, hàm có tới 26.3 và mất từ 26.4 (nay là `generateNoiseBiomes` và `upscaleBiomes`). Ảnh hưởng nhỏ: chunk dở đúng ở bước đó chỉ báo hiệu từ bước sau. Sửa khi đụng tới file này.
-- **Vào world hiện đủ chunk chậm hơn gốc** 0,5–0,8 giây (mục 7.3). Đã thử: bỏ hạn mức section mỗi khung (`-Dmcopt.cpu.sectionBudgetUs=0`) không nhanh hơn (4,52 giây, 1 lượt); giới hạn 120 fps thì còn 3,78 giây (3,49–4,38, 3 lượt) so với 4,38 giây không giới hạn và 3,69 giây của bản gốc (2 lượt). Giả thuyết chưa chứng minh: khung hình không giới hạn giành CPU với các luồng dựng section. Cần profile lúc vào world trước khi sửa.
+- **Vào world hiện đủ chunk chậm hơn gốc** (mục 7.3). `-Dbench.trace=true` cho thấy chunk về chậm chứ không phải dựng chậm: hàng đợi dựng gần như trống, cả 10 nhân đều kín, JIT của Java dùng khoảng 4 nhân, các luồng nạp chunk 2–3 nhân. Đã thử, không giữ cách nào:
+  - Nâng QoS của các luồng nạp chunk trong lúc vào world: không nhanh hơn (4,91 giây so với 4,64 khi tắt, 4 lượt).
+  - Chạy nóng bộ dựng mesh trên địa hình mẫu ở màn hình chính: không rõ lợi (4,29 so với 4,38, có lượt 5,74; 5 lượt). Gặp world thật, nhiều hàm vẫn bị biên dịch lại.
+  - Giới hạn 120 fps lúc vào world: 4,14 so với 4,38 (5 lượt), lợi nhỏ hơn độ lệch giữa các lượt, đổi lại fps mấy giây đầu bị giữ ở 120.
+  - Bỏ hạn mức section mỗi khung (`-Dmcopt.cpu.sectionBudgetUs=0`): không nhanh hơn (4,52 giây, 1 lượt).
+- **Đừng thêm `-XX:CICompilerCount=8`:** fps 5 giây đầu cao hơn, nhưng chunk hiện đủ chậm hơn khoảng 1,3 giây (6,23 so với 4,95, 4 lượt).
 - **Một khung 46–49 ms ở phiên đầu** (3 trong 6 pha đo) chưa rõ nguyên nhân.
