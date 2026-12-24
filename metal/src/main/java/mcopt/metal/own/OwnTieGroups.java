@@ -6,14 +6,14 @@ import mcopt.metal.cpu.RawMem;
 
 /**
  * -Dmcopt.own.mesh.tieGroups=true (with -Dmcopt.own.mesh; default off): per section mesh, its identical-corner groups of opaque
- * quads (solid and cutout), for per-quad phase selection (PLAN-perquad-product.md §3.1, step P4). Nothing drawn changes.
+ * quads (solid and cutout), for per-quad phase selection. Nothing drawn changes.
  * <p>
  * <b>Key.</b> A quad's 4 corners as their compact position codes (x | y << 16 | z << 32; OwnPosTable keeps one code per distinct
  * float, so equal codes are equal decoded positions, exactPos included), sorted. A corner group is split by winding only when every
  * member is <b>certified simple</b> (certify: both triangles (0,1,2) / (2,3,0) nondegenerate, the 4 corners exactly coplanar, the two
  * triangles facing the same way, all exact in the decoded positions). Two certified quads with the same corners and opposite winding
  * lie in one plane with every triangle of one facing against every triangle of the other, so back-face culling never draws both at
- * a pixel: they never tie. Anything else (a self-intersecting or non-planar quad: REVIEW-tiegroups' bow-tie counterexample, sloped
+ * a pixel: they never tie. Anything else (a self-intersecting, bow-tie shaped or non-planar quad, sloped
  * fluid tops) groups by corners alone. On the captures this keeps the back-to-back leaves faces (77-85% of corner-only groups) out
  * while every non-certified pair stays grouped: S members 56-1,162 a snapshot (corners alone: 56k-274k).
  * <p>
@@ -36,13 +36,12 @@ import mcopt.metal.cpu.RawMem;
  */
 public final class OwnTieGroups {
 	private static final String MODE = System.getProperty("mcopt.own.mesh.tieGroups", "false");
-	/** The group blocks and S bits (P4's per-quad metadata) were asked for. */
+	/** The group blocks and S bits (the per-quad metadata) were asked for. */
 	static final boolean BLOCKS = MODE.equals("true");
 	/**
 	 * -Dmcopt.own.frag.tieClose (OwnFrag.TIE_CLOSE): the tie components as record rings for uocc's promotion closure (OwnTerrain.tieRing,
 	 * terrain.metal fragTiePromote). Groups then have no winding split (a superset of the ties: an extra unit drawn in phase A costs a
-	 * draw, never order), and the cross-section directory excludes a back-to-back pair only when its corners are identical
-	 * (REVIEW-tiegroups3 §B).
+	 * draw, never order), and the cross-section directory excludes a back-to-back pair only when its corners are identical.
 	 */
 	static final boolean CLOSE = Boolean.getBoolean("mcopt.own.frag.tieClose");
 	/**
@@ -51,7 +50,7 @@ public final class OwnTieGroups {
 	 */
 	static final boolean CLOSE_X = Boolean.getBoolean("mcopt.own.frag.tieCloseX");
 	/**
-	 * tieClose alone (no P4 metadata asked for): groups only solid / cutout pairs (buildX), the class that ties across phases in
+	 * tieClose alone (no per-quad metadata asked for): groups only solid / cutout pairs (buildX), the class that ties across phases in
 	 * vanilla's SOLID-then-CUTOUT order (grass_block_side's overlay over its base; cutout over solid). Same-layer pairs aren't
 	 * grouped and the directory counts only pairs of different layers. Much cheaper: a mesh without cutout quads does no matching.
 	 */
@@ -59,7 +58,7 @@ public final class OwnTieGroups {
 	private static final boolean REQUESTED = BLOCKS || CLOSE;
 	static final int IN_FLIGHT = Integer.getInteger("mcopt.metal.inFlight", 2);
 	static final boolean ON = REQUESTED && IN_FLIGHT <= 2;
-	/** Groups split by winding (certified simple, identical corners): P4's diagnostic metadata only, never with tieClose. */
+	/** Groups split by winding (certified simple, identical corners): the per-quad diagnostic metadata only, never with tieClose. */
 	static final boolean WINDING = !CLOSE;
 	static final int S = 1 << 16, X = 1 << 17;
 	/** Section.pad1 for a section whose groups aren't known (see the class comment). */
@@ -122,10 +121,10 @@ public final class OwnTieGroups {
 	private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
 
 	static {
-		// (the own renderer's 3-slot section tables and 3-frame deferred frees assume <= 2 frames in flight whatever tieClose does:
-		// REVIEW-temporal, pre-existing; tieClose's rings and blocks rely on the same delay, so it reports itself off there)
+		// (the own renderer's 3-slot section tables and 3-frame deferred frees assume <= 2 frames in flight whatever tieClose does;
+		// tieClose's rings and blocks rely on the same delay, so it reports itself off there)
 		if (CLOSE && !ON) System.out.println("mcopt-own frag tieClose: OFF: -Dmcopt.metal.inFlight=" + IN_FLIGHT + " > 2 (frames draw as without the flag; the renderer's"
-			+ " 3-slot tables assume <= 2 frames in flight, a pre-existing limit, REVIEW-temporal)");
+			+ " 3-slot tables assume <= 2 frames in flight, a pre-existing limit)");
 		if (REQUESTED && !ON) System.out.println("mcopt-own mesh tieGroups: OFF (fail-closed): -Dmcopt.metal.inFlight=" + IN_FLIGHT
 			+ " > 2, and later()'s 3-frame delay only keeps blocks and S-bit ranges safe with <= 2 frames in flight");
 	}
@@ -259,8 +258,8 @@ public final class OwnTieGroups {
 			return new Result(gx, Arrays.copyOf(edges, ne));
 		}
 		// groups: a union-find over the quads. Equal sorted codes join (sorted by a 43-bit hash of them | the quad's index, exact
-		// compare inside equal-hash runs); then, as the shader's float32 world positions can make near positions equal
-		// (REVIEW-tiegroups2), a quad with an exactPos table code joins every quad of the section within TOL of it, corner for corner
+		// compare inside equal-hash runs); then, as the shader's float32 world positions can make near positions equal,
+		// a quad with an exactPos table code joins every quad of the section within TOL of it, corner for corner
 		// (grid codes are 1/2048 apart, more than TOL, so two grid quads are near only if equal)
 		int[] par = s.par(n);
 		for (int i = 0; i < n; i++) par[i] = i;
@@ -322,8 +321,8 @@ public final class OwnTieGroups {
 					sign = new int[m];
 				}
 				for (int g = 0; g < m; g++) grp[g] = (int) (byRoot[i + g] & 0x1FFFFF);
-				// (winding split: only for P4's metadata, and only when every member has the first one's exact corner codes: near
-				// quads with opposite certify() signs can both face the camera, REVIEW-tiegroups3 §B)
+				// (winding split: only for the per-quad metadata, and only when every member has the first one's exact corner codes: near
+				// quads with opposite certify() signs can both face the camera)
 				boolean all = WINDING;
 				for (int g = 0; g < m && all; g++) {
 					sign[g] = certify(s.raw, 12 * grp[g]);
@@ -465,7 +464,7 @@ public final class OwnTieGroups {
 	 * X_ONLY's groups: solid / cutout pairs that can tie, joined (union-find over the quads, a superset). Exact: a quad's sorted
 	 * corner codes in a hash of the cutout quads', probed by every solid quad; the pair joins if its facing buckets can face the same
 	 * way (equal, or either the any-facing bucket 6: identical corners in opposite axis buckets are back to back, never both drawn).
-	 * Near (exactPos table codes, REVIEW-tiegroups2): each quad with a table code against the other layer's quads that could lie
+	 * Near (exactPos table codes): each quad with a table code against the other layer's quads that could lie
 	 * within TOL of it, by the mesher's buckets (OwnQuads: 0-5 exactly axis-planar, 6 the rest): a bucket b quad (axis b / 2), or a
 	 * bucket 6 quad within 2 TOL of planar on an axis, against that axis's buckets and the bucket 6 quads; any other bucket 6 quad
 	 * against bucket 6 only (a quad within TOL of it isn't axis-planar). Candidates by 1/8-block centroid cell, 27 cells.
@@ -637,7 +636,7 @@ public final class OwnTieGroups {
 	}
 
 	/**
-	 * The tolerance for positions the GPU may make equal (REVIEW-tiegroups2): the shader forms a world position in float32
+	 * The tolerance for positions the GPU may make equal: the shader forms a world position in float32
 	 * (local + (origin - camera block), then + the camera offset), so two exactly different positions within about 2 ulps of each other
 	 * can come out equal. 2^-12 block is 2 ulps of float32 at |world - camera| up to 2048 blocks (render distance <= 64 chunks); a pair
 	 * within it counts as a possible tie, corner for corner.
@@ -767,7 +766,7 @@ public final class OwnTieGroups {
 	}
 
 	/**
-	 * TOL's scope (REVIEW-tiegroups3 §D): the shader computes a coordinate as float32(local + (origin - cameraBlock)), then adds
+	 * TOL's scope: the shader computes a coordinate as float32(local + (origin - cameraBlock)), then adds
 	 * CameraOffset. While both results are below SCOPE in magnitude, each rounding moves it by at most half an ulp, 2^-14 there, so
 	 * a quad's GPU coordinate is within 2^-13 of its exact one, and two quads whose positions alias (equal on the GPU) are within
 	 * 2^-12 = TOL of each other: near() finds them (grid codes, 1/2048 apart, never alias).
@@ -806,7 +805,7 @@ public final class OwnTieGroups {
 		return fallback(on, pairs, unknown) || !inScope;
 	}
 
-	/** tieFallback's contract (REVIEW-tiegroups2): true whenever per-quad selection must not rely on the groups. */
+	/** tieFallback's contract: true whenever per-quad selection must not rely on the groups. */
 	static boolean fallback(boolean on, long pairs, int unknown) {
 		return !on || pairs > 0 || unknown > 0;
 	}
@@ -1023,7 +1022,7 @@ public final class OwnTieGroups {
 		/**
 		 * A cross-section tie candidate: world corners near (TOL), unless they are identical and both quads are certified simple with
 		 * opposite winding (back to back in one plane: never both front-facing). Near but not identical corners with opposite
-		 * certify() signs stay candidates (REVIEW-tiegroups3 §B: two slightly tilted quads can both face the camera).
+		 * certify() signs stay candidates (two slightly tilted quads can both face the camera).
 		 */
 		static boolean tie(double[] a, int ca, double[] b, int cb) {
 			return near(a, b) && (candidate(ca, cb) || !identical(a, b));

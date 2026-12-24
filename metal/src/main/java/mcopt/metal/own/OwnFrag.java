@@ -614,7 +614,7 @@ final class OwnFrag {
 				if (old != 0) this.terrain.later(() -> OwnNative.release(old));
 				// (a uint per record, then bRedraw's uint2 and uint per record, then tieClose's TIE_PROMO and TIE_SEEN per record)
 				this.occVis = OwnNative.buffer(this.ctx, 24L * cap, 0);
-				// (zeroed before the cull reads it, REVIEW-tieclose2: TIE_PROMO / TIE_SEEN hold this frame's number only where written; the
+				// (zeroed before the cull reads it: TIE_PROMO / TIE_SEEN hold this frame's number only where written; the
 				// number is never 0. Every growth is a new buffer, cleared the same way)
 				OwnNative.fragClear(this.own, this.occVis);
 				this.occVisCap = cap;
@@ -672,7 +672,7 @@ final class OwnFrag {
 			RawMem.putInt(g + 12, (c.lean && fa != 0 ? 1 : 0) | (c.sizes ? 2 : 0) | (c.box ? 4 : 0) | (c.order == CUTFIRST ? 8 : 0) | (c.sort ? 16 : 0)
 				| (c.uocc ? 64 : 0) | (c.uocc && MSUB && !c.nosub ? 256 : 0) | (c.uocc && PIPE ? 512 : 0) | (c.uocc && SPLIT_NEAR > 0 ? 1024 : 0)
 				| (c.uocc && SPLIT_NEAR > 0 && NEAR_ONLY ? 2048 : 0) | (c.uocc && NEW_IN_A ? 4096 : 0) | (c.uocc && NEW_IN_A2 && SPLIT_NEAR > 0 ? 8192 : 0)
-				| (c.uocc && B_REDRAW && !tieCloseOn() ? 32768 : 0)  // (bRedraw off whenever tieClose is on, REVIEW-tieclose2)
+				| (c.uocc && B_REDRAW && !tieCloseOn() ? 32768 : 0)  // (bRedraw off whenever tieClose is on)
 				| (OwnQuads.BUCKET_CLASS ? 128 : 0) | (tie ? 1 << 20 : 0) | (VGROUP_SH & 3) << 24 | (VARGS_COPY ? 1 << 26 : 0));
 			RawMem.putInt(g + 16, c.sizeClasses());
 			RawMem.putInt(g + 20, OwnTerrain.RUN / c.sizeClasses());

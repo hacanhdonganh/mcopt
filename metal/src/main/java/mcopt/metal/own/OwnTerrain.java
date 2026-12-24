@@ -1757,7 +1757,7 @@ public final class OwnTerrain {
 		return OwnTieGroups.fallback(OwnTieGroups.ON, this.tieDir.pairs, this.tieUnknown, this.tieInScope());
 	}
 
-	/** The tie-group buffer and the S bitset (0 until the first published group), for the per-quad path (P5). */
+	/** The tie-group buffer and the S bitset (0 until the first published group), for the per-quad path. */
 	long tieGroupBuffer() {
 		return this.grpBuffer;
 	}

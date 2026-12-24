@@ -85,7 +85,7 @@ void mc_release(id obj) {
 	mc_res_release(obj);
 }
 
-// ---- residency for every resource (-Dmcopt.metal.residencyAll; C1 in METAL4-PLAN.md) ----
+// ---- residency for every resource (-Dmcopt.metal.residencyAll) ----
 // Metal 4 makes nothing resident on its own: every buffer and texture a command buffer touches must be in a residency set its queue
 // or the command buffer carries. Here every allocation of the backend and our terrain joins one set that the queues carry. On Metal 3
 // the set only adds to the automatic residency (whatever isn't in it is made resident as before), so it lands, and is checked, on
@@ -1113,7 +1113,7 @@ static void startDisplayLinkOnce(void) {
 // -Dmcopt.metal.paceAdapt (opt-in): the margin learns the compositor's latch from scanout times. Every paced present registers
 // a presented handler with the refresh it was aimed at (paceTarget). If the frame reached the screen more than half a refresh
 // after that, it missed the latch (on the laptop's 120 Hz panel such a frame shows a refresh late, or ~1.9 ms after the next
-// refresh, right before its successor: the paired presents of LATENCY.md lt4), and the lead grows by PACE_UP; a frame on time
+// refresh, right before its successor: paired presents), and the lead grows by PACE_UP; a frame on time
 // shrinks it by PACE_DOWN. That settles at about PACE_DOWN / PACE_UP (2%) late frames, just at the latch deadline. Without
 // scanout times (presentedTime 0, as on the mini's display) nothing changes: the margin stays the caller's.
 static int paceAdapt;

@@ -13,5 +13,4 @@ dist/
 .DS_Store
 .vscode/
 /config/
-/metal/sodium-extracted-for-claude/
-/metal/src/main/java/mcopt/metal/tempCodeRunnerFile.java
+/tools/bench/local/
