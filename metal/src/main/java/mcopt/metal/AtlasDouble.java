@@ -95,7 +95,7 @@ public final class AtlasDouble {
 		STATES.put(atlas, s);
 		long bytes = 0;
 		for (int m = 0; m <= s.maxMip; m++) bytes += (long) Math.max(1, s.width >> m) * Math.max(1, s.height >> m) * t0.getFormat().blockSize();
-		System.out.println("mcopt-metal: atlas double-buffered: " + atlas.location() + " " + s.width + "x" + s.height + ", " + (s.maxMip + 1) + " mips, second copy "
+		if (Log.ON) System.out.println("mcopt-metal: atlas double-buffered: " + atlas.location() + " " + s.width + "x" + s.height + ", " + (s.maxMip + 1) + " mips, second copy "
 			+ bytes / 1024 + " KB, " + s.sprites.size() + " animated sprites");
 	}
 

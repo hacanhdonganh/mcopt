@@ -95,7 +95,7 @@ final class MetalDevice implements GpuDeviceBackend {
 			for (int m = 0; m < mips; m++) bytes += (long) Math.max(1, width >> m) * Math.max(1, height >> m) * format.blockSize() * Math.max(1, layers);
 			texture.residentBytes = bytes;
 			residentBytes += bytes;
-			if (++residentCount % 100 == 0) System.out.println("mcopt-metal: " + residentCount + " animation frame textures resident, " + residentBytes / 1024 + " KB");
+			if (++residentCount % 100 == 0 && Log.ON) System.out.println("mcopt-metal: " + residentCount + " animation frame textures resident, " + residentBytes / 1024 + " KB");
 		}
 		return texture;
 	}

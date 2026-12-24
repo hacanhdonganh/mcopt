@@ -36,7 +36,7 @@ public final class FastParticles {
 		LIGHT = f.getElement("UV2").offset();
 		SIZE = f.getVertexSize();
 		USABLE = f.getElement("Position").offset() == 0 && SIZE == 28 && UV == 12 && COLOR == 20 && LIGHT == 24;
-		if (ON) System.out.println("mcopt-cpu particles: " + (USABLE ? "on" : "off (unexpected PARTICLE vertex format)"));
+		if (ON && (mcopt.metal.Log.ON || !USABLE)) System.out.println("mcopt-cpu particles: " + (USABLE ? "on" : "off (unexpected PARTICLE vertex format)"));
 	}
 
 	/** Whether the fast path may run at all (the format is laid out as written here). */

@@ -77,7 +77,7 @@ public final class Profile {
 				kept.append(' ').append(k).append('=').append(System.getProperty(k));
 			}
 		});
-		System.out.println("[mcopt] profile " + (name.isEmpty() ? "(config only)" : name) + ": set" + set
+		if (Boolean.getBoolean("mcopt.log")) System.out.println("[mcopt] profile " + (name.isEmpty() ? "(config only)" : name) + ": set" + set
 			+ (kept.isEmpty() ? "" : "; kept from the command line:" + kept));
 	}
 

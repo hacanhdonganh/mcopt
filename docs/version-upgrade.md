@@ -267,6 +267,8 @@ Cấu hình của baseline: M2 Pro (16 nhân GPU, 16 GB), macOS 27.4, trong cử
 
 ## 8. Khi tụt hiệu năng
 
+Log chỉ còn lỗi và những phần tự tắt ngoài dự kiến. Muốn xem phần nào đang bật, cỡ bộ đệm và các số đếm: `mcopt.log=true` trong `config/mcopt.properties` hoặc `-Dmcopt.log=true`.
+
 1. Chạy lại một loạt xen kẽ để chắc rằng không phải máy đang ở lúc chậm.
 2. Khoanh vùng: pha nào tụt, p50 hay p99.9, phiên đầu hay phiên sau.
 3. Tắt từng tối ưu liên quan, mỗi lần một cái, bằng `-D` (thắng cả `config/mcopt.properties`):

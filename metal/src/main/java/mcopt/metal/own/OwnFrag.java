@@ -133,7 +133,7 @@ final class OwnFrag {
 		boolean any = TL_A1_MAX_CORES > 0 || TL_A1_MIN_CORES > 0;
 		boolean on = !any || cores > 0 && (TL_A1_MAX_CORES > 0 && cores <= TL_A1_MAX_CORES || TL_A1_MIN_CORES > 0 && cores >= TL_A1_MIN_CORES);
 		TL_A1_GATED = !on;
-		if (TL_A1_SPLIT > 0) System.out.println("mcopt-own-frag tl.a1Split: " + TL_A1_SPLIT + "% " + (on ? "on" : "off") + " (gpu cores " + cores + ", max " + TL_A1_MAX_CORES + ", min " + TL_A1_MIN_CORES + ")");
+		if (TL_A1_SPLIT > 0 && mcopt.metal.Log.ON) System.out.println("mcopt-own-frag tl.a1Split: " + TL_A1_SPLIT + "% " + (on ? "on" : "off") + " (gpu cores " + cores + ", max " + TL_A1_MAX_CORES + ", min " + TL_A1_MIN_CORES + ")");
 	}
 	/** tl.a1Split: this frame's percent (0 none), the list split, its two draws' arguments (a buffer a frame slot), whether A1 restarted. */
 	private int a1sNow, a1sId;
@@ -575,7 +575,7 @@ final class OwnFrag {
 		this.ctx = ctx;
 		this.enc = enc;
 		this.own = own;
-		System.out.println("mcopt-own-frag: on" + (FLAGS != null ? " (" + FLAGS + ")" : " (probe modes only)") + (LISTS2 ? ", two sets of the cull's lists" : "") + (SPLIT_A ? ", phase A split around the test" : "") + (SPLIT_NEAR > 0 ? ", phase A split at " + SPLIT_NEAR + " blocks" + (NEAR_ONLY ? ", farther units tested, not drawn in phase A" : "") : "") + (TEST_LATE ? ", test after phase A's later part" : "") + (NEW_IN_A ? ", untested units in phase A" + (NEW_IN_A2 ? "'s later part" : "") : "") + (UOCC_AUTO > 0 ? ", uocc while it hides " + UOCC_AUTO + " quads a megapixel" : "") + (PYR_AUTO > 0 ? ", uocc pyramid coarser while >= " + PYR_AUTO + " texels wide" : "") + (SIZE_SWITCH && FLAGS_NO_UOCC != null ? ", no uocc above " + UOCC_MAX_MP + " MP" + (UOCC_MAX_MP_CORES > 0 ? " (gpu cores " + mcopt.metal.Profile.gpuCores() + " >= " + UOCC_MAX_MP_CORES + ")" : "") : UOCC_MAX_MP > 0 ? ", uocc at every size (gpu cores " + mcopt.metal.Profile.gpuCores() + " < " + UOCC_MAX_MP_CORES + ")" : ""));
+		if (mcopt.metal.Log.ON) System.out.println("mcopt-own-frag: on" + (FLAGS != null ? " (" + FLAGS + ")" : " (probe modes only)") + (LISTS2 ? ", two sets of the cull's lists" : "") + (SPLIT_A ? ", phase A split around the test" : "") + (SPLIT_NEAR > 0 ? ", phase A split at " + SPLIT_NEAR + " blocks" + (NEAR_ONLY ? ", farther units tested, not drawn in phase A" : "") : "") + (TEST_LATE ? ", test after phase A's later part" : "") + (NEW_IN_A ? ", untested units in phase A" + (NEW_IN_A2 ? "'s later part" : "") : "") + (UOCC_AUTO > 0 ? ", uocc while it hides " + UOCC_AUTO + " quads a megapixel" : "") + (PYR_AUTO > 0 ? ", uocc pyramid coarser while >= " + PYR_AUTO + " texels wide" : "") + (SIZE_SWITCH && FLAGS_NO_UOCC != null ? ", no uocc above " + UOCC_MAX_MP + " MP" + (UOCC_MAX_MP_CORES > 0 ? " (gpu cores " + mcopt.metal.Profile.gpuCores() + " >= " + UOCC_MAX_MP_CORES + ")" : "") : UOCC_MAX_MP > 0 ? ", uocc at every size (gpu cores " + mcopt.metal.Profile.gpuCores() + " < " + UOCC_MAX_MP_CORES + ")" : ""));
 	}
 
 	/**

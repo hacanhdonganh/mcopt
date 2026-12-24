@@ -49,7 +49,7 @@ public final class MeshThreads {
 				return t;
 			});
 			executor = new TracingExecutor(service);
-			System.out.println("[mcopt] chunk meshing on " + n + " threads of its own");
+			if (mcopt.metal.Log.ON) System.out.println("[mcopt] chunk meshing on " + n + " threads of its own");
 		}
 		return executor;
 	}

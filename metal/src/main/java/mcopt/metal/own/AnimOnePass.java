@@ -301,7 +301,7 @@ public final class AnimOnePass {
 			MemoryUtil.memFree(data);
 		}
 		dirty = false;
-		System.out.println("mcopt-own: one-pass animation: " + ENTRIES.size() + " atlases, " + count + " sprite mips, scratch " + SCRATCH_W + "x" + h
+		if (mcopt.metal.Log.ON) System.out.println("mcopt-own: one-pass animation: " + ENTRIES.size() + " atlases, " + count + " sprite mips, scratch " + SCRATCH_W + "x" + h
 			+ " (" + SCRATCH_W * h * 4 / 1024 + " KB)");
 	}
 

@@ -58,7 +58,7 @@ public final class OwnMesher {
 
 	static {
 		if ("true".equals(MODE) && !OwnTerrain.COMPACT) System.out.println("mcopt-own mesh: needs -Dmcopt.own.compact=true, off");
-		if (ON) System.out.println("mcopt-own mesh: " + MODE);
+		if (ON && mcopt.metal.Log.ON) System.out.println("mcopt-own mesh: " + MODE);
 	}
 
 	private OwnMesher() {

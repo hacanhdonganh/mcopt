@@ -33,7 +33,7 @@ public final class FastText {
 		LIGHT = f.getElement("UV2").offset();
 		SIZE = f.getVertexSize();
 		USABLE = f.getElement("Position").offset() == 0 && SIZE == 28 && COLOR == 12 && UV == 16 && LIGHT == 24;
-		if (ON) System.out.println("mcopt-cpu text: " + (USABLE ? "on" : "off (unexpected POSITION_COLOR_TEX_LIGHTMAP layout)"));
+		if (ON && (mcopt.metal.Log.ON || !USABLE)) System.out.println("mcopt-cpu text: " + (USABLE ? "on" : "off (unexpected POSITION_COLOR_TEX_LIGHTMAP layout)"));
 	}
 
 	private FastText() {

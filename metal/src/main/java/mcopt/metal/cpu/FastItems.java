@@ -41,7 +41,7 @@ public final class FastItems {
 			&& e.getElement("UV1").offset() == 24 && e.getElement("UV2").offset() == 28 && e.getElement("Normal").offset() == 32
 			&& b.getVertexSize() == 28 && b.getElement("Position").offset() == 0 && b.getElement("Color").offset() == 12 && b.getElement("UV0").offset() == 16
 			&& b.getElement("UV2").offset() == 24;
-		if (ON) System.out.println("mcopt-cpu items: " + (USABLE ? "on" : "off (unexpected ENTITY / BLOCK vertex format)"));
+		if (ON && (mcopt.metal.Log.ON || !USABLE)) System.out.println("mcopt-cpu items: " + (USABLE ? "on" : "off (unexpected ENTITY / BLOCK vertex format)"));
 	}
 
 	/** ENTITY_GLINT_SPECIAL (26.4: enchanted compasses and clocks, one draw with the glint's own uv) laid out as glintQuad writes it. */

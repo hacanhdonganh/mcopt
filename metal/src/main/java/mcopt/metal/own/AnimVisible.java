@@ -136,7 +136,7 @@ public final class AnimVisible {
 		Index x = new Index(animated);
 		for (int i = 0; i < x.sprites.length; i++) ((Sprite) x.sprites[i]).mcopt$animIndex(i);
 		index = x;
-		System.out.println("mcopt-own animVisible: " + animated.size() + " animated sprites in the blocks atlas");
+		if (mcopt.metal.Log.ON) System.out.println("mcopt-own animVisible: " + animated.size() + " animated sprites in the blocks atlas");
 	}
 
 	// ---- per compile (a meshing worker, through OwnQuads) ----

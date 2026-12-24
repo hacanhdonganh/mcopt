@@ -33,7 +33,7 @@ final class OwnQrec {
 			System.out.println("mcopt-own mesh qrec: OFF, needs -Dmcopt.own.compact");
 			return false;
 		}
-		System.out.println("mcopt-own mesh qrec: ON (40-byte quad records for solid and cutout)");
+		if (mcopt.metal.Log.ON) System.out.println("mcopt-own mesh qrec: ON (40-byte quad records for solid and cutout)");
 		return true;
 	}
 

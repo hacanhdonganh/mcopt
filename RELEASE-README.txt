@@ -32,6 +32,7 @@ To check it's working: press F3 (fn + F3 on a Mac keyboard); the bottom right sa
 
 The first launch writes config/mcopt.properties in your game folder (in Prism, the instance's minecraft/config
 folder); profile=none there turns the perf profile off.
+The log has only problems in it; for a bug report add mcopt.log=true to that file, start again and send the new log.
 To switch mcopt's renderer off, add mcopt.metal=false to that file (or launch with -Dmcopt.metal=false).
 
 Licences: Apache-2.0 for upstream mcopt (LICENSE, NOTICE) and WTFPL v2 for eligible modifications (LICENSE.WTFPL).

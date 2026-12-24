@@ -32,7 +32,7 @@ public final class RawMouse {
 		Native.mouseFrame(turning, appX, appY, SCALE, OUT.address());
 		appX = appY = 0;
 		int note = (int) OUT.get(ValueLayout.JAVA_DOUBLE, 16);
-		if (note != 0) log(note, OUT.get(ValueLayout.JAVA_DOUBLE, 24), OUT.get(ValueLayout.JAVA_DOUBLE, 32), OUT.get(ValueLayout.JAVA_DOUBLE, 40));
+		if (note != 0 && Log.ON) log(note, OUT.get(ValueLayout.JAVA_DOUBLE, 24), OUT.get(ValueLayout.JAVA_DOUBLE, 32), OUT.get(ValueLayout.JAVA_DOUBLE, 40));
 	}
 
 	private static void log(int note, double a, double b, double c) {

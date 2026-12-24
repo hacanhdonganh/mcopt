@@ -76,7 +76,7 @@ public final class AnimCopy {
 		if (min <= 0 || !Boolean.getBoolean("mcopt.own.int.atlasWrite")) return true;
 		int cores = mcopt.metal.Profile.gpuCores();
 		boolean ok = cores >= min;
-		System.out.println("mcopt-own: atlasWrite / one-pass animation " + (ok ? "on" : "off") + " (gpu cores " + (cores < 0 ? "unknown" : cores)
+		if (mcopt.metal.Log.ON) System.out.println("mcopt-own: atlasWrite / one-pass animation " + (ok ? "on" : "off") + " (gpu cores " + (cores < 0 ? "unknown" : cores)
 			+ (ok ? " >= " : " < ") + min + ")");
 		return ok;
 	}
@@ -90,7 +90,7 @@ public final class AnimCopy {
 	public static void creatingAtlas(TextureAtlas atlas, boolean on) {
 		String path = atlas.location().getPath();
 		creatingAnimatedAtlas = on && ATLAS_WRITE && isAnimatedAtlas(atlas);
-		if (on && creatingAnimatedAtlas) System.out.println("mcopt-own: shader-write usage on " + atlas.location());
+		if (on && creatingAnimatedAtlas && mcopt.metal.Log.ON) System.out.println("mcopt-own: shader-write usage on " + atlas.location());
 	}
 
 	private static final Map<TextureAtlas, Layout> LAYOUTS = new WeakHashMap<>();
@@ -244,7 +244,7 @@ public final class AnimCopy {
 			MemoryUtil.memFree(data);
 		}
 		LAYOUTS.put(atlas, l);
-		System.out.println("mcopt-own: animation copy for " + atlas.location() + ": " + n + " sprites, scratch " + sw + "x" + sh + ", " + (l.maxMip + 1) + " mips");
+		if (mcopt.metal.Log.ON) System.out.println("mcopt-own: animation copy for " + atlas.location() + ": " + n + " sprites, scratch " + sw + "x" + sh + ", " + (l.maxMip + 1) + " mips");
 		if (Boolean.getBoolean("mcopt.own.int.animLayout")) {
 			StringBuilder b = new StringBuilder("mcopt-own: animation sprites of " + atlas.location() + " (name x y w h):");
 			for (int i = 0; i < n; i++) b.append("\n  ").append(sprites.get(i).contents().name()).append(' ').append(sprites.get(i).getX()).append(' ')

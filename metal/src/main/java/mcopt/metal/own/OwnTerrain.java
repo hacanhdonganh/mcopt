@@ -435,7 +435,7 @@ public final class OwnTerrain {
 		int reserve = OwnArenaSizing.reserveUnits(preSize, rd, COMPACT);
 		this.arenaPhysicalUnits = Math.max(reserve == OwnArenaSizing.LOGICAL_INITIAL_UNITS ? quads : Math.max(quads, reserve), OwnArenaSizing.remembered(ARENA_QUAD));
 		this.arenaBuffer = OwnNative.buffer(this.ctx, (long) this.arenaPhysicalUnits * ARENA_QUAD, true);
-		if (preSizeRequested) System.out.println("mcopt-own arena preSize: " + (preSize ? "on" : "off") + " gpuCores=" + gpuCores + " maxGpuCores=" + preSizeMaxCores
+		if (preSizeRequested && mcopt.metal.Log.ON) System.out.println("mcopt-own arena preSize: " + (preSize ? "on" : "off") + " gpuCores=" + gpuCores + " maxGpuCores=" + preSizeMaxCores
 			+ " rd=" + rd + " effectiveRd=" + Minecraft.getInstance().options.getEffectiveRenderDistance()
 			+ " physicalMiB=" + (long) this.arenaPhysicalUnits * ARENA_QUAD / (1 << 20) + " logicalMiB=" + (long) quads * ARENA_QUAD / (1 << 20));
 		this.arenaAddress = OwnNative.contents(this.arenaBuffer);
@@ -458,7 +458,7 @@ public final class OwnTerrain {
 		this.growVis(recs);
 		this.pickRing();
 		for (int i = 0; i < FRAMES; i++) this.dirty[i] = new int[256];
-		System.out.println("mcopt-own: near terrain on (arena " + (long) this.arenaPhysicalUnits * ARENA_QUAD / (1 << 20) + " MB" + (COMPACT ? ", compact vertices" : "") + ")");
+		if (mcopt.metal.Log.ON) System.out.println("mcopt-own: near terrain on (arena " + (long) this.arenaPhysicalUnits * ARENA_QUAD / (1 << 20) + " MB" + (COMPACT ? ", compact vertices" : "") + ")");
 	}
 
 	private static String resource(String path) {
@@ -1064,7 +1064,7 @@ public final class OwnTerrain {
 				synchronized (this.quadAlloc) {
 					this.quadAlloc.grow((int) newCap);
 				}
-				System.out.println("mcopt-own: arena grown to " + newCap * ARENA_QUAD / (1 << 20) + " MB");
+				if (mcopt.metal.Log.ON) System.out.println("mcopt-own: arena grown to " + newCap * ARENA_QUAD / (1 << 20) + " MB");
 			} finally {
 				this.growLog = null;
 				this.arenaLock.writeLock().unlock();
@@ -1128,7 +1128,7 @@ public final class OwnTerrain {
 		}
 		recUsed = this.recAlloc.used();
 		recCap = this.recAlloc.capacity();
-		System.out.printf("mcopt-own reset: %d meshes released; arena %.1f -> %.1f of %.0f MB used (was %.0f)" + (renewed ? ", pages renewed" : ", kept") + ", records %d of %d, lists %d, orphans swept so far %d; own Metal buffers %d, %.1f MB%n",
+		if (mcopt.metal.Log.ON) System.out.printf("mcopt-own reset: %d meshes released; arena %.1f -> %.1f of %.0f MB used (was %.0f)" + (renewed ? ", pages renewed" : ", kept") + ", records %d of %d, lists %d, orphans swept so far %d; own Metal buffers %d, %.1f MB%n",
 			meshesBefore, usedBefore * (double) ARENA_QUAD / 1048576, used * (double) ARENA_QUAD / 1048576, cap * (double) ARENA_QUAD / 1048576,
 			capBefore * (double) ARENA_QUAD / 1048576, recUsed, recCap, this.listCap, this.orphansSwept,
 			OwnNative.liveBuffers(), OwnNative.liveBufferBytes() / 1048576.0);

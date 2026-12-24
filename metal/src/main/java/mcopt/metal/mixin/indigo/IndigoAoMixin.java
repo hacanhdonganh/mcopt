@@ -19,7 +19,7 @@ abstract class IndigoAoMixin {
 		target = "Lnet/fabricmc/fabric/impl/client/indigo/Indigo;asEnum(Ljava/lang/String;Ljava/lang/Enum;)Ljava/lang/Enum;"), index = 0)
 	private static String mcopt$enhancedAo(String mode) {
 		String use = mode == null || mode.isEmpty() || mode.equalsIgnoreCase("hybrid") ? "enhanced" : mode;
-		System.out.println("[mcopt] better smooth lighting: Indigo ambient occlusion " + use);
+		if (mcopt.metal.Log.ON) System.out.println("[mcopt] better smooth lighting: Indigo ambient occlusion " + use);
 		return use;
 	}
 }

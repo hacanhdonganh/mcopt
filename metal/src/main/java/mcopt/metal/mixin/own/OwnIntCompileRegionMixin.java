@@ -34,6 +34,7 @@ abstract class OwnIntCompileRegionMixin {
 	private void mcopt$dropRegion(CallbackInfoReturnable<?> cir) {
 		if (!MCOPT$ON) return;
 		this.region = null;
+		if (!mcopt.metal.Log.ON) return;
 		long n = MCOPT$DROPPED.incrementAndGet();
 		if (n == 1 || n % 5_000 == 0) System.out.println("mcopt-own: compile regions dropped after their compile: " + n);
 	}

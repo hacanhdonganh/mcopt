@@ -72,7 +72,7 @@ final class OwnPosTable {
 	 */
 	static int sync(long a, int from) {
 		int n = count;
-		if (n != from) {
+		if (n != from && mcopt.metal.Log.ON) {
 			long now = System.nanoTime();
 			if (now > syncLogAt) {
 				syncLogAt = now + 5_000_000_000L;

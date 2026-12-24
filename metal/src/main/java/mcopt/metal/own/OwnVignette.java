@@ -39,7 +39,7 @@ public final class OwnVignette {
 			&& matches("include/dynamictransforms.glsl", "13db01aebd7ceeabf7769b1d60d0d5691f88072f302350ca2499f5d962237c7a")
 			&& matches("include/projection.glsl", "54ad58fcd6b3811992a9432628dba49900b2d9d33e075424224b0e7f0603818e");
 		verifiedPipeline = vanillaShaders ? candidate : null;
-		System.out.println("mcopt-own vignetteNoop: vanilla shader guard " + vanillaShaders);
+		if (mcopt.metal.Log.ON) System.out.println("mcopt-own vignetteNoop: vanilla shader guard " + vanillaShaders);
 	}
 
 	private static boolean matches(String file, String expected) {
@@ -65,7 +65,7 @@ public final class OwnVignette {
 		// RGB source=0 exactly, destination factor=1 exactly; alpha factor=1. No depth/stencil writes. Discard also changes nothing.
 		if (!announced) {
 			announced = true;
-			System.out.println("mcopt-own vignetteNoop: skipped exact black-source HUD draw");
+			if (mcopt.metal.Log.ON) System.out.println("mcopt-own vignetteNoop: skipped exact black-source HUD draw");
 		}
 		return true;
 	}

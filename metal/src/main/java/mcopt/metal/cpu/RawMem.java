@@ -35,7 +35,7 @@ public final class RawMem {
 			} finally {
 				MemoryUtil.nmemFree(p);
 			}
-			System.out.println("mcopt-cpu intrinsics: on");
+			if (mcopt.metal.Log.ON) System.out.println("mcopt-cpu intrinsics: on");
 			return u;
 		} catch (Throwable t) {
 			System.out.println("mcopt-cpu intrinsics: off (" + t + ")");

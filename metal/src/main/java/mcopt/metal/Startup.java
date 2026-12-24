@@ -59,7 +59,7 @@ public final class Startup {
 			System.out.printf("mcopt-startup: block caches %s, %d states, %.1f ms, digest %016x%n", BLOCK_CACHE, PENDING.isEmpty() ? -1 : PENDING.size(),
 				(t1 - t0) / 1e6, digest());
 		} else if (parallelBlockCache()) {
-			System.out.printf("mcopt-startup: block caches in parallel, %d states, %.1f ms%n", PENDING.size(), (t1 - t0) / 1e6);
+			if (Log.ON) System.out.printf("mcopt-startup: block caches in parallel, %d states, %.1f ms%n", PENDING.size(), (t1 - t0) / 1e6);
 		}
 		PENDING.clear();
 	}
