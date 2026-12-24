@@ -277,6 +277,27 @@ id<MTLBuffer> mco_buffer_mapped(Ctx *ctx, uint64_t size, int pauseUs) {
 	return b;
 }
 
+// A buffer as mco_buffer makes it, resident before it joins the common set (as mco_buffer_mapped above, without mapping its pages by hand),
+// so that the frame that first uses it doesn't wait for that. Any thread.
+id<MTLBuffer> mco_buffer_ready(Ctx *ctx, uint64_t size, int shared) {
+	id<MTLBuffer> b = [ctx->device newBufferWithLength:size
+		options:shared == 2 ? MTLResourceStorageModeShared : shared ? MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked
+		: MTLResourceStorageModePrivate];
+	if (!b) return nil;
+	@autoreleasepool {
+		id<MTLResidencySet> own = [[ctx->device newResidencySetWithDescriptor:[[MTLResidencySetDescriptor new] autorelease] error:nil] autorelease];
+		[own addAllocation:b];
+		[own commit];
+		[own requestResidency];
+		mc_res_add(b);
+		mc_res_flush();
+		[own endResidency];
+		[own removeAllAllocations];
+		[own commit];
+	}
+	return b;
+}
+
 void *mco_contents(id<MTLBuffer> b) {
 	return b.contents;
 }

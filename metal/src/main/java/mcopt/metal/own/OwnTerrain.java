@@ -1111,6 +1111,7 @@ public final class OwnTerrain {
 			OwnArenaSizing.used(this.quadAlloc.takePeak());
 		}
 		OwnArenaSizing.usedRecords(this.recAlloc.takePeak());
+		this.endAhead();
 		int meshesBefore = this.meshes.size();
 		MetalBridge.waitIdle(this.encoder);
 		this.processEvents();
@@ -1247,6 +1248,7 @@ public final class OwnTerrain {
 		}
 		int live = (int) this.recAlloc.used();
 		if (live > this.listCap) this.growLists(Integer.highestOneBit(live) * 2);
+		this.growAhead(live);
 		this.pickRing();
 	}
 
@@ -1289,16 +1291,7 @@ public final class OwnTerrain {
 		}
 		int start = this.recAlloc.alloc(n);
 		if (start < 0) {
-			int cap = this.recAlloc.capacity(), newCap = Math.max(cap * 2, cap + n * 2);
-			long buffer = OwnNative.buffer(this.ctx, (long) newCap * REC_BYTES, true);
-			long address = OwnNative.contents(buffer);
-			MemoryUtil.memCopy(this.recAddress, address, (long) cap * REC_BYTES);
-			long old = this.recBuffer;
-			this.later(() -> OwnNative.release(old));
-			this.recBuffer = buffer;
-			this.recAddress = address;
-			this.recAlloc.grow(newCap);
-			this.growVis(newCap);
+			this.growRecs(Math.max(this.recAlloc.capacity() * 2, this.recAlloc.capacity() + n * 2));
 			start = this.recAlloc.alloc(n);
 		}
 		m.recStart = start;
@@ -1869,6 +1862,67 @@ public final class OwnTerrain {
 		return this.arenaBuffer;
 	}
 
+	private void growRecs(int newCap) {
+		long buffer = OwnNative.buffer(this.ctx, (long) newCap * REC_BYTES, true), address = OwnNative.contents(buffer);
+		MemoryUtil.memCopy(this.recAddress, address, (long) this.recAlloc.capacity() * REC_BYTES);
+		long old = this.recBuffer;
+		this.later(() -> OwnNative.release(old));
+		this.recBuffer = buffer;
+		this.recAddress = address;
+		this.recAlloc.grow(newCap);
+		this.growVis(newCap);
+	}
+
+	/** growAhead's buffers being made, and the capacities they are for (0: not grown). Render thread. */
+	private java.util.concurrent.@Nullable Future<?> ahead;
+	private int aheadRecs, aheadLists;
+
+	/**
+	 * Under a sixteenth of the records or the lists free: the buffers of twice the size are made and wired in the background, and only then
+	 * swapped in (made in the frame that needs them, they held it 15-37 ms). If they fill up before that, they grow at once as before.
+	 */
+	private void growAhead(int live) {
+		if (this.ahead != null) {
+			if (!this.ahead.isDone()) return;
+			this.ahead = null;
+			if (this.aheadRecs > this.recAlloc.capacity()) this.growRecs(this.aheadRecs);
+			if (this.aheadLists > this.listCap) this.growLists(this.aheadLists);
+			return;
+		}
+		int cap = this.recAlloc.capacity();
+		this.aheadRecs = live > cap / 16 * 15 ? cap * 2 : 0;
+		this.aheadLists = live > this.listCap / 16 * 15 ? this.listCap * 2 : 0;
+		if (this.aheadRecs == 0 && this.aheadLists == 0) return;
+		List<long[]> sizes = new java.util.ArrayList<>();
+		if (this.aheadRecs > 0) sizes.add(new long[] {(long) this.aheadRecs * REC_BYTES, 1});
+		if (this.aheadLists > 0) {
+			for (int i = 0; i < RING_N; i++) {
+				sizes.add(new long[] {4L * this.aheadLists * 4, 0});
+				sizes.add(new long[] {(long) this.aheadLists * 4, 0});
+			}
+		}
+		if (this.frag != null) this.frag.growSizes(this.aheadLists, this.aheadRecs, sizes);
+		this.ahead = ARENA_GROWER.submit(() -> {
+			for (long[] s : sizes) OwnNative.prepare(this.ctx, s[0], (int) s[1]);
+		});
+	}
+
+	/** Before the level's buffers are reset: no growth ahead is left. */
+	private void endAhead() {
+		if (this.ahead != null) {
+			try {
+				this.ahead.get();
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				return;
+			} catch (java.util.concurrent.ExecutionException e) {
+				System.out.println("mcopt-own: buffers ahead: " + e.getCause());
+			}
+			this.ahead = null;
+		}
+		OwnNative.dropPrepared();
+	}
+
 	private void growVis(int recCap) {
 		long a = this.prevVis, b = this.curVis;
 		if (a != 0) this.later(() -> {
@@ -2325,16 +2379,7 @@ public final class OwnTerrain {
 	private int allocRecs(int n) {
 		int start = this.recAlloc.alloc(n);
 		if (start < 0) {
-			int cap = this.recAlloc.capacity(), newCap = Math.max(cap * 2, cap + n * 2);
-			long buffer = OwnNative.buffer(this.ctx, (long) newCap * REC_BYTES, true);
-			long address = OwnNative.contents(buffer);
-			MemoryUtil.memCopy(this.recAddress, address, (long) cap * REC_BYTES);
-			long old = this.recBuffer;
-			this.later(() -> OwnNative.release(old));
-			this.recBuffer = buffer;
-			this.recAddress = address;
-			this.recAlloc.grow(newCap);
-			this.growVis(newCap);
+			this.growRecs(Math.max(this.recAlloc.capacity() * 2, this.recAlloc.capacity() + n * 2));
 			start = this.recAlloc.alloc(n);
 		}
 		return start;

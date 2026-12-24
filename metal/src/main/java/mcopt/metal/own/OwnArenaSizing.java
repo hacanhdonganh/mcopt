@@ -20,6 +20,9 @@ final class OwnArenaSizing {
 	 * (up to 145 MB of new buffers) held one frame 15-37 ms until the GPU had them mapped. */
 	static final int FIRST_RECORDS = 1 << 16;
 	private static long peakRecords;
+	/** What the files held when this session began: a session that needs less takes them down by an eighth only (one short one would else
+	 * have the next long one grow everything again). */
+	private static long lastUnits, lastRecords;
 
 	private OwnArenaSizing() {
 	}
@@ -69,15 +72,17 @@ final class OwnArenaSizing {
 	/** A level used up to units of the arena. */
 	static synchronized void used(long units) {
 		if (!REMEMBER || units <= peakUnits) return;
+		if (peakUnits == 0) lastUnits = read("arena");
 		peakUnits = units;
-		write("arena", units);
+		write("arena", Math.max(units, lastUnits / 8 * 7));
 	}
 
 	/** A level used up to n records. */
 	static synchronized void usedRecords(long n) {
 		if (!REMEMBER || n <= peakRecords) return;
+		if (peakRecords == 0) lastRecords = read("records");
 		peakRecords = n;
-		write("records", n);
+		write("records", Math.max(n, lastRecords / 8 * 7));
 	}
 
 	/** renderDistance is the configured option, not the server's transient join-time limit. */

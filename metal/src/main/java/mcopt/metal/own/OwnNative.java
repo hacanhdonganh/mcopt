@@ -36,6 +36,7 @@ final class OwnNative {
 	private static final MethodHandle QUADS_PRE = fn("mco_quads_pre", false, null, JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_LONG,
 		JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_LONG);
 	private static final MethodHandle HIZ_TILED = fn("mco_set_hiz_tiled", false, null, JAVA_INT);
+	private static final MethodHandle BUFFER_READY = fn("mco_buffer_ready", false, JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_INT);
 	private static final MethodHandle BUFFER_MAPPED = fn("mco_buffer_mapped", false, JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_INT);
 	private static final MethodHandle SPLIT = fn("mco_split", false, JAVA_INT, JAVA_LONG, JAVA_LONG);
 	private static final MethodHandle FRAG_OCC = fn("mco_frag_occ", false, JAVA_INT, JAVA_LONG, JAVA_LONG);
@@ -102,6 +103,11 @@ final class OwnNative {
 
 	/** kind: 0 private tracked, 1 shared untracked, 2 shared tracked. */
 	static long buffer(long ctx, long size, int kind) {
+		if (!READY.isEmpty()) {
+			java.util.Queue<Long> q = READY.get(size << 2 | kind);
+			Long b = q == null ? null : q.poll();
+			if (b != null) return b;
+		}
 		try {
 			long b = (long) BUFFER.invokeExact(ctx, size, kind);
 			if (b != 0) {
@@ -112,6 +118,30 @@ final class OwnNative {
 		} catch (Throwable t) {
 			throw rethrow(t);
 		}
+	}
+
+	/** Buffers made by prepare for buffer() to hand out, by size << 2 | kind. */
+	private static final java.util.concurrent.ConcurrentHashMap<Long, java.util.Queue<Long>> READY = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/** Makes the buffer that a later buffer(ctx, size, kind) returns, already resident: on a background thread, so that no frame waits. */
+	static void prepare(long ctx, long size, int kind) {
+		try {
+			long b = (long) BUFFER_READY.invokeExact(ctx, size, kind);
+			if (b == 0) return;
+			LIVE.put(b, size);
+			LIVE_BYTES.addAndGet(size);
+			READY.computeIfAbsent(size << 2 | kind, k -> new java.util.concurrent.ConcurrentLinkedQueue<>()).add(b);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	/** Releases the prepared buffers nobody asked for (no prepare running). */
+	static void dropPrepared() {
+		for (java.util.Queue<Long> q : READY.values()) {
+			for (Long b; (b = q.poll()) != null; ) release(b);
+		}
+		READY.clear();
 	}
 
 	/** Our live Metal buffers (handle -> bytes) and their total: the reset log's accounting (OwnTerrain.disposeAll). */

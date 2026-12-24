@@ -757,6 +757,26 @@ final class OwnFrag {
 	}
 
 	/** PIPE or LISTS2: this frame's set of per-frame buffers becomes the other frame's, and the other's this frame's (sizes with them). */
+	/** The {size, kind} of every buffer cull() makes again once the lists hold newLists entries and there are newRecs records (0: as now). */
+	void growSizes(int newLists, int newRecs, java.util.List<long[]> out) {
+		if (newLists > 0) {
+			if (this.lists != 0) out.add(new long[] {4L * this.listCount * newLists, 0});
+			if (this.pLists != 0) out.add(new long[] {4L * this.pListCount * newLists, 0});
+			if (this.tList != 0) {
+				out.add(new long[] {8L * newLists, 0});
+				out.add(new long[] {4L * this.listCount * newLists, 0});
+			}
+			if (this.pTList != 0) {
+				out.add(new long[] {8L * newLists, 0});
+				out.add(new long[] {4L * this.pListCount * newLists, 0});
+			}
+		}
+		if (newRecs > 0) {
+			if (this.occVis != 0) out.add(new long[] {24L * newRecs, 0});
+			if (this.pOccVis != 0) out.add(new long[] {24L * newRecs, 0});
+		}
+	}
+
 	private void swapSets() {
 		long t;
 		int i;
