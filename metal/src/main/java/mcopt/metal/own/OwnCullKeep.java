@@ -18,6 +18,11 @@ import org.joml.Vector4f;
  * frames are drawn with the unit occlusion (uocc), whose last tests then ran against the whole view's depth, and from then on only the
  * units those tests found visible are drawn, with no cull, test or pass split, until anything changes. The same camera sees the same
  * samples of the same terrain, so a unit hidden then is hidden now: the picture is the same.
+ *
+ * <p>-Dmcopt.own.frag.uoccHoldUs=N: frames drawn with the unit occlusion hold as well: for N microseconds after one with its pyramid
+ * and tests, the frames draw what it drew (both phases' units), with no cull, split, pyramid or test. That frame's tests then allow
+ * for the movement expected until the next one ({@link #slack}). Not exact: a unit that comes into view in between is missing until
+ * then, so N stays below a display refresh; at frame times above N every frame tests, as with 0.
  */
 final class OwnCullKeep {
 	static final boolean ON = Boolean.getBoolean("mcopt.own.frag.cullKeep");
@@ -30,6 +35,17 @@ final class OwnCullKeep {
 	private static final float MAX_TURN = 0.35f, MAX_REACH = 1f;
 	/** Inside the cull's own half block of slack at any render distance: a ray's and the eye's rounding. */
 	private static final float RAY_EPS = 1e-4f, EYE_EPS = 0.05f;
+
+	static final long HOLD_NS = ON ? Long.getLong("mcopt.own.frag.uoccHoldUs", 0) * 1000 : 0;
+	/** How near (blocks) an occluder's edge is taken to be for {@link #slack}, and the most pixels of it. */
+	private static final float NEAR = 2, MAX_SLACK = 32;
+	/** The last cull's time, this frame's, the frames' usual length; how far (blocks) the eye may get from where it culled. */
+	private long cullNs, frameNs;
+	private float frameAvg = 1e9f, shift;
+	/** The last cull's tests allowed for the frames after it. */
+	private boolean holdable;
+	/** How far (radians) the last cull's view was opened past each side of the screen: x -1, x 1, y -1, y 1. */
+	final float[] open = new float[4];
 
 	/** The section table's state: counted up at every change of a slot (OwnTerrain.setSlot). */
 	int version;
@@ -112,6 +128,9 @@ final class OwnCullKeep {
 
 	/** This frame's camera and motion; f: its CullFrame (planes in place), clip: its matrix (camera-relative), x, y, z: the camera. */
 	void frame(long f, Matrix4f clip, double x, double y, double z) {
+		long now = HOLD_NS > 0 ? System.nanoTime() : 0;
+		this.frameAvg += (Math.min(now - this.frameNs, 100_000_000L) - this.frameAvg) / 8;
+		this.frameNs = now;
 		for (int i = 0; i < 16; i++) this.planes[i] = RawMem.getFloat(f + i * 4L);
 		this.inverse.set(clip).invert();
 		// the eye: where the side planes meet, clip (0, 0, z, 0)
@@ -164,6 +183,23 @@ final class OwnCullKeep {
 		this.haveLast = this.usable;
 	}
 
+	/** The side of the screen ({@link #open}) the plane with this normal is: the one whose two corner rays lie in it. */
+	private int side(float nx, float ny, float nz) {
+		int side = 0;
+		float least = Float.MAX_VALUE;
+		for (int s = 0; s < 4; s++) {
+			float off = 0;
+			for (int c = 0; c < 4; c++) {
+				if ((c >> (s >> 1) & 1) == (s & 1)) off += Math.abs(nx * this.rays[c * 3] + ny * this.rays[c * 3 + 1] + nz * this.rays[c * 3 + 2]);
+			}
+			if (off < least) {
+				least = off;
+				side = s;
+			}
+		}
+		return side;
+	}
+
 	/** The least of a plane's normal along the frame's corner rays: below 0, how far (radians, small) the view reaches past it. */
 	private float leastRay(float[] p, int plane) {
 		float least = 1;
@@ -192,17 +228,36 @@ final class OwnCullKeep {
 		return true;
 	}
 
+	/** Whether the last cull, one with the unit occlusion, is recent enough for this frame to draw what its frame drew (and {@link #holds}). */
+	boolean recent() {
+		return this.holdable && this.frameNs - this.cullNs < HOLD_NS;
+	}
+
+	/** After {@link #cull} for the unit occlusion: the pixels an edge {@link #NEAR} blocks away shifts by until the next one; 0: none are held. */
+	float slack(Matrix4f clip, int height) {
+		this.holdable = HOLD_NS > this.frameAvg;
+		if (!this.holdable) return 0;
+		float focal = (float) Math.sqrt(clip.m01() * clip.m01() + clip.m11() * clip.m11() + clip.m21() * clip.m21()) * height / 2;
+		return Math.max(1, Math.min(MAX_SLACK, this.shift * focal / NEAR));
+	}
+
 	/** Opens f's planes for the frames to come and remembers this cull (after {@link #frame}). Returns {@link #reach}. */
-	float cull(Object config, long f, double x, double y, double z, int distance, int listCap, int nowMs, int fadeMs, boolean fog, float fogStart, float fogEnd) {
+	float cull(Object config, long f, double x, double y, double z, int distance, int listCap, int nowMs, int fadeMs, boolean fog, float fogStart, float fogEnd,
+		boolean uocc) {
 		float turning = 0;
 		for (int p = 0; p < 4; p++) turning += this.turn[p];
 		float frames = this.usable && this.still < STILL_FRAMES
 			? Math.min(Math.min(MAX_FRAMES, this.versionGap / 2), (float) Math.sqrt(BALANCE / Math.max(turning, 1e-5f))) : 0;
+		// (what the unit occlusion's own frame costs, the vertices of a wider view don't come near: open for all the frames held)
+		if (uocc) frames = !this.usable || this.still >= STILL_FRAMES || HOLD_NS <= this.frameAvg ? 0 : Math.min(MAX_FRAMES, HOLD_NS / this.frameAvg + 1);
+		this.cullNs = this.frameNs;
+		this.shift = 0;
+		java.util.Arrays.fill(this.open, 0);
 		this.opened = frames >= 1.5f;
 		this.reach = 0;
 		if (this.opened) {
 			this.reach = Math.min(MAX_REACH, this.move * frames + this.moveNow);
-			float shift = this.reach + Math.min(MAX_REACH, this.sway * frames + this.swayNow);
+			float shift = this.shift = this.reach + Math.min(MAX_REACH, this.sway * frames + this.swayNow);
 			float ax = 0, ay = 0, az = 0;
 			for (int c = 0; c < 12; c += 3) {
 				ax += this.rays[c];
@@ -213,6 +268,7 @@ final class OwnCullKeep {
 				float nx = this.planes[p], ny = this.planes[p + 1], nz = this.planes[p + 2], w = this.planes[p + 3];
 				float by = Math.min(MAX_TURN, this.turn[p >> 2] * frames + this.turnNow[p >> 2]);
 				if (by > 0) {
+					this.open[this.side(nx, ny, nz)] = by;
 					// turned about the eye, away from the view's axis: n towards the axis' part across it
 					float along = nx * ax + ny * ay + nz * az, tx = ax - nx * along, ty = ay - ny * along, tz = az - nz * along;
 					float length = (float) Math.sqrt(tx * tx + ty * ty + tz * tz), cos = (float) Math.cos(by), sin = (float) Math.sin(by) / length;

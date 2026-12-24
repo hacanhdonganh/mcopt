@@ -394,6 +394,8 @@ struct FragFrame {
 	                      // F_TIE_CLOSE: a uint per record after those (TIE_PROMO: the frame a unit was promoted and appended to phase
 	                      // A)
 	float sphereEnd;      // sphereFog: FogRenderDistanceEnd, past which a section is left out; 0 off
+	float slack;          // (OwnCullKeep.HOLD_NS, testFast) the pixels near things may shift by in the frames this test is for; 0: this one only
+	float4 open;          // (with slack) > 0: the view turns past this side of the screen in those frames (x -1, x 1, y -1, y 1)
 };
 
 // a list's entries this frame
@@ -1183,22 +1185,27 @@ static float fragFar(uint level, uint2 la, uint2 lb, uint2 lsize, float zm, text
 }
 
 template <bool G>
-static bool fragTestBoxFast(float3 lo, float3 hi, constant FragTest &ft, texture2d<float, access::read> hiz, array<texture2d<float>, 12> lv) {
+static bool fragTestBoxFast(float3 lo, float3 hi, constant FragTest &ft, texture2d<float, access::read> hiz, array<texture2d<float>, 12> lv,
+	float slack, float reach, float4 open) {
+	// (slack > 0: for the next few frames too, the camera moving up to reach blocks and turning within the opened planes: a box off
+	// the screen or across an edge the view turns past passes, one on it is tested that much nearer and over a rectangle slack pixels
+	// larger)
 	if (ft.mips == 0) return true;
 	float2 mn = float2(1e30), mx = float2(-1e30);
 	float zmax = 0;
 	for (uint c = 0; c < 8; c++) {
 		float4 h = ft.clip * float4(select(lo, hi, bool3((c & 1) != 0, (c & 2) != 0, (c & 4) != 0)), 1.0);
-		if (h.w <= 0.051) return true;
+		if (h.w <= 0.051 + reach) return true;
 		float3 n = h.xyz / h.w;
 		mn = min(mn, n.xy);
 		mx = max(mx, n.xy);
-		zmax = max(zmax, n.z);
+		zmax = max(zmax, h.z / (h.w - reach));
 	}
 	float2 px = FAST_TEST_PX * 2.0 / float2(ft.screen);
-	if (mx.x < -1 - px.x || mx.y < -1 - px.y || mn.x > 1 + px.x || mn.y > 1 + px.y) return false;
-	float2 smin = clamp((mn * 0.5 + 0.5) * float2(ft.screen) - FAST_TEST_PX, float2(0), float2(ft.screen) - 1);
-	float2 smax = clamp((mx * 0.5 + 0.5) * float2(ft.screen) + FAST_TEST_PX, float2(0), float2(ft.screen) - 1);
+	if (mx.x < -1 - px.x || mx.y < -1 - px.y || mn.x > 1 + px.x || mn.y > 1 + px.y) return slack > 0;
+	if (slack > 0 && any(float4(-1 - mn.x, mx.x - 1, -1 - mn.y, mx.y - 1) > 0 && open > 0)) return true;
+	float2 smin = clamp((mn * 0.5 + 0.5) * float2(ft.screen) - (FAST_TEST_PX + slack), float2(0), float2(ft.screen) - 1);
+	float2 smax = clamp((mx * 0.5 + 0.5) * float2(ft.screen) + (FAST_TEST_PX + slack), float2(0), float2(ft.screen) - 1);
 	uint2 a = uint2(smin) / 2, b = uint2(smax) / 2;
 	uint ext = max(b.x - a.x, b.y - a.y);
 	uint coarse = ext == 0 ? 0 : min(ft.mips - 1, 32 - clz(ext));
@@ -1263,6 +1270,7 @@ static void fragUoccTestF(constant CullFrame &f, constant FragFrame &g, constant
 	float3 o = float3(int3(s.x, s.y, s.z) - f.camBlock.xyz) + f.camOffset.xyz;
 	float3 lo = o + float3(int3(rec.lo & 255, (rec.lo >> 8) & 255, (rec.lo >> 16) & 255) - 16);
 	float3 hi = o + float3(int3(rec.hi & 255, (rec.hi >> 8) & 255, (rec.hi >> 16) & 255) - 16);
+	float reach = g.slack > 0 ? f.camOffset.w : 0;
 	bool vis, sub = (g.flags & 256) != 0 && ((rec.lo >> 24) | (rec.hi >> 24) | rec.pad1) != 0;
 	float3 aL, aH, bL, bH;
 	if (sub) {
@@ -1271,9 +1279,9 @@ static void fragUoccTestF(constant CullFrame &f, constant FragFrame &g, constant
 		int3 aLo = ul + int3((rec.lo >> 24) & 15, rec.lo >> 28, (rec.hi >> 24) & 15), aHi = uh - int3(rec.hi >> 28, p & 15, (p >> 4) & 15);
 		int3 bLo = ul + int3((p >> 8) & 15, (p >> 12) & 15, (p >> 16) & 15), bHi = uh - int3((p >> 20) & 15, (p >> 24) & 15, p >> 28);
 		aL = o + float3(aLo); aH = o + float3(aHi); bL = o + float3(bLo); bH = o + float3(bHi);
-		vis = (!BOX || fragBoxMayPass(lo, hi, ft, hiz)) && (fragTestBoxFast<G>(aL, aH, ft, hiz, lv) || fragTestBoxFast<G>(bL, bH, ft, hiz, lv));
+		vis = (!BOX || fragBoxMayPass(lo, hi, ft, hiz)) && (fragTestBoxFast<G>(aL, aH, ft, hiz, lv, g.slack, reach, g.open) || fragTestBoxFast<G>(bL, bH, ft, hiz, lv, g.slack, reach, g.open));
 	} else {
-		vis = fragTestBoxFast<G>(lo, hi, ft, hiz, lv);
+		vis = fragTestBoxFast<G>(lo, hi, ft, hiz, lv, g.slack, reach, g.open);
 	}
 	if (!vis) {
 		if (hist) occVis[r] = mark - 1;  // (flag 4096: tested, hidden)

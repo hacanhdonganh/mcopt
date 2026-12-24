@@ -258,6 +258,13 @@ public final class VideoScreen extends OptionsSubScreen {
 			.withTooltip(v -> Tooltip.create(text("leafCore.info", "With see-through leaves on, leaves buried on all sides by other leaves"
 				+ " are drawn as one solid core. Faster near trees; treetops let slightly less light through their holes.")))
 			.create(text("leafCore", "Leaf culling"), (b, v) -> this.saveFlag(profile, "mcopt.own.mesh.leafCore", v)), text("leafCore", "Leaf culling"));
+		String holdDefault = profileDefault(profile, "mcopt.own.frag.uoccHoldUs");
+		boolean holdOn = holdDefault.equals("4000"), hold = this.shown("mcopt.own.frag.uoccHoldUs", holdDefault).matches("[1-9]\\d*");
+		list.restart(CycleButton.onOffBuilder(hold)
+			.withTooltip(v -> Tooltip.create(text("occlusionHold.info", "What the terrain hides is worked out every 4 milliseconds instead of"
+				+ " in every frame. Faster while moving and turning; a few pixels can appear one or two frames late.")))
+			.create(text("occlusionHold", "Reuse occlusion"), (b, v) -> this.save("mcopt.own.frag.uoccHoldUs",
+				v == holdOn ? null : v ? "4000" : "0")), text("occlusionHold", "Reuse occlusion"));
 		boolean rawMouse = Boolean.parseBoolean(this.shown("mcopt.mouse.raw", profileDefault(profile, "mcopt.mouse.raw")));
 		list.restart(CycleButton.onOffBuilder(rawMouse)
 			.withTooltip(v -> Tooltip.create(text("rawMouse.info", "The camera follows the mouse's own reports instead of a macOS event for"
@@ -678,6 +685,7 @@ public final class VideoScreen extends OptionsSubScreen {
 			|| changed("mcopt.cpu.noVignette", "false")
 			|| changed("mcopt.cpu.entitySort", profileDefault(Profile.name(), "mcopt.cpu.entitySort"))
 			|| changed("mcopt.own.mesh.leafCore", profileDefault(Profile.name(), "mcopt.own.mesh.leafCore"))
+			|| changed("mcopt.own.frag.uoccHoldUs", profileDefault(Profile.name(), "mcopt.own.frag.uoccHoldUs"))
 			|| changed("mcopt.mouse.raw", profileDefault(Profile.name(), "mcopt.mouse.raw"))
 			|| changed("mcopt.cpu.itemSides", profileDefault(Profile.name(), "mcopt.cpu.itemSides"))
 			|| changed("mcopt.cpu.animAll", profileDefault(Profile.name(), "mcopt.cpu.animAll"))

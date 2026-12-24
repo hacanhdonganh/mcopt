@@ -2028,11 +2028,14 @@ public final class OwnTerrain {
 				this.cullKeep.frame(f, clip, cx, cy, cz);
 			}
 			OwnFrag.Config fc = freeze > 0 ? OwnFrag.freezeConfig(tieReason) : OwnFrag.config(occ || FAT || quads || prefilter, tieReason);
-			boolean keep = keepable && fc != null && !fc.uocc() && OwnFrag.sectionCull(fc), kept = freeze == 3;
-			float reach = 0;
+			// (hold: a frame with uocc whose lists the next few may draw again; not in the frames that make the frozen lists)
+			boolean hold = keepable && freeze == 0 && OwnFrag.holdable(fc) && OwnFrag.sectionCull(fc);
+			boolean keep = hold || keepable && fc != null && !fc.uocc() && OwnFrag.sectionCull(fc), kept = freeze == 3;
+			float reach = 0, slack = 0;
 			if (keep) {
-				kept = this.cullKeep.holds(fc, f, cx, cy, cz, renderDistance, this.listCap, nowMs, (int) fadeMs, fa != 0, fogStart, fogEnd);
-				if (!kept) reach = this.cullKeep.cull(fc, f, cx, cy, cz, renderDistance, this.listCap, nowMs, (int) fadeMs, fa != 0, fogStart, fogEnd);
+				kept = (!hold || this.cullKeep.recent()) && this.cullKeep.holds(fc, f, cx, cy, cz, renderDistance, this.listCap, nowMs, (int) fadeMs, fa != 0, fogStart, fogEnd);
+				if (!kept) reach = this.cullKeep.cull(fc, f, cx, cy, cz, renderDistance, this.listCap, nowMs, (int) fadeMs, fa != 0, fogStart, fogEnd, hold);
+				if (!kept && hold) slack = this.cullKeep.slack(clip, Minecraft.getInstance().gameRenderer.mainRenderTarget().height);
 			} else if (freeze < 2) {
 				this.cullKeep.drop();
 			}
@@ -2045,7 +2048,7 @@ public final class OwnTerrain {
 				if (this.frag == null) this.frag = new OwnFrag(this, this.ctx, this.enc, this.own);
 				if (kept) this.frag.kept();
 				else this.frag.cull(fc, f, CULL_FRAME_BYTES, this.tables[k], this.recBuffer, this.masks[k], cullCount, this.listCap, fog, nowMs, (int) fadeMs, renderDistance,
-					clip, reach);
+					clip, reach, slack, this.cullKeep.open);
 			} else {
 				// -Dmcopt.own.cullR: a thread per record (not with fat lists: their entries are built per section)
 				int recThreads = CULL_R && !FAT ? this.recAlloc.capacity() : 0;
@@ -2086,7 +2089,7 @@ public final class OwnTerrain {
 				return true;
 			}
 			if (fc != null) {
-				fragSplit = this.frag.draw(fc, d, arena, this.tables[k], this.recBuffer, u, atlas, sampler, light, lightSampler, freeze >= 2);
+				fragSplit = this.frag.draw(fc, d, arena, this.tables[k], this.recBuffer, u, atlas, sampler, light, lightSampler, freeze >= 2, hold && kept);
 				draw = false;  // (the base path's draws below are skipped)
 			}
 			int flat = LEVEL ? 8 : 0;

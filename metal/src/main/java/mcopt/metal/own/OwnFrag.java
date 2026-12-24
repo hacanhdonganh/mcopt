@@ -43,7 +43,7 @@ final class OwnFrag {
 	static final int VANILLA = 0, CUTFIRST = 1, BPRE = 2, SPLIT = 3;
 	/** Quads per size class step. */
 	/** -Dmcopt.own.frag.sizeQuads=N (probe, power of two, default 8): quads per size class step (padding vs draws). */
-	private static final int SIZE_QUADS = Math.max(1, Integer.highestOneBit(Math.max(1, Integer.getInteger("mcopt.own.frag.sizeQuads", 8)))), FRAG_FRAME_BYTES = 64, BINS = 8;
+	private static final int SIZE_QUADS = Math.max(1, Integer.highestOneBit(Math.max(1, Integer.getInteger("mcopt.own.frag.sizeQuads", 8)))), FRAG_FRAME_BYTES = 80, BINS = 8;
 	/**
 	 * Draw kind bits (mcown.m mco_draw; bits 0-7 are the base path's): depth EQUAL (the base path's), depth GREATER, depth bias, F_HALF, F_LEAN, F_NONIDX,
 	 * mesh, F_REVERSE.
@@ -439,6 +439,13 @@ final class OwnFrag {
 	private static int autoProbe;
 	private static long autoLast, autoWith = -1, autoWithout = -1;
 
+	/** Whether c's frames may be held (OwnCullKeep): its test's kernel allows for it, and autoUocc is counting none. */
+	static boolean holdable(@Nullable Config c) {
+		return HOLD && c != null && c.uocc() && c.diag() == 0 && !c.hull() && autoProbe == 0;
+	}
+
+	private static final boolean HOLD = OwnCullKeep.HOLD_NS > 0 && SPLIT_NEAR > 0 && Boolean.getBoolean("mcopt.own.frag.testFast");
+
 	private static boolean autoUocc() {
 		if (autoProbe > 0) {
 			autoProbe--;
@@ -576,7 +583,7 @@ final class OwnFrag {
 	 * OwnTerrain's per-list capacity; fog: vanilla's fog uniform (render-distance fog start); nowMs, fadeMs: as the DrawFrame's.
 	 */
 	void cull(Config c, long f, int frameBytes, long table, long recs, long mask, int sectionCount, int listCap, GpuBufferSlice fog, int nowMs, int fadeMs,
-		int renderDistance, org.joml.Matrix4f clip, float reach) {
+		int renderDistance, org.joml.Matrix4f clip, float reach, float slack, float[] open) {
 		boolean swapped = PIPE && c.uocc || (LISTS2 || OwnCullKeep.ON) && !c.uocc;  // (cullKeep: only at a cull, so the frames that draw a set again are done)
 		if (swapped) this.swapSets();
 		int n = lists(c);
@@ -678,6 +685,8 @@ final class OwnFrag {
 			RawMem.putFloat(g + 48, splitNear());
 			RawMem.putInt(g + 52, this.occVisCap);  // (FragFrame.recCap: bRedraw's marks follow occVis in its buffer)
 			RawMem.putFloat(g + 56, sphereEnd > 0 ? sphereEnd + reach : 0);
+			RawMem.putFloat(g + 60, slack);
+			for (int i = 0; i < 4; i++) RawMem.putFloat(g + 64 + i * 4L, open[i]);
 			MemoryUtil.memCopy(g, this.fragFrame, FRAG_FRAME_BYTES);  // (the unit test reads it at draw time)
 			// a1Exact: the cull writes A1's exact-count draws (mode 1)
 			// (not with cutfirst's reversed solid order)
@@ -727,7 +736,7 @@ final class OwnFrag {
 		}
 	}
 
-	/** This frame draws the last cull's lists again (OwnCullKeep; with uocc only frozen). */
+	/** This frame draws the last cull's lists again (OwnCullKeep). */
 	void kept() {
 		if (UOCC_AUTO > 0 && this.argsLists < 0) this.sampleArgs(false);
 		if (PRE_EARLY) OwnNative.preCommit(this.enc);
@@ -773,7 +782,7 @@ final class OwnFrag {
 	 * split (the caller then restores the pass's state, MetalBridge.restorePass).
 	 */
 	boolean draw(Config c, long d, long arena, long table, long recs, long u, GpuTextureView atlas, GpuSampler sampler, GpuTextureView light, GpuSampler lightSampler,
-		boolean frozen) {
+		boolean frozen, boolean held) {
 		boolean split = false;
 		this.hAtlas = MetalBridge.viewHandle(atlas);
 		this.hSampler = MetalBridge.samplerHandle(sampler);
@@ -800,15 +809,24 @@ final class OwnFrag {
 				if (this.a1sDidSplit) split = true;
 			}
 			if (!SPLIT_A && SPLIT_NEAR <= 0) this.layer(c, 1, base | 1, d, arena, table, recs, u, atlas, sampler, light, lightSampler, this.lists, this.args);
-			if (frozen) {
-				// (OwnCullKeep: phase A is all the view shows)
+			if (frozen || held) {
+				// (OwnCullKeep. frozen: phase A is all the view shows; held: with what phase B drew after that frame's test)
 				if (SPLIT_NEAR > 0) {
 					int bank = c.listCount();
 					this.layer(c, 0, base, d, arena, table, recs, u, atlas, sampler, light, lightSampler, this.lists, this.args, bank);
+					if (held) {
+						this.bound = false;  // (other lists)
+						this.layer(c, 0, base, d, arena, table, recs, u, atlas, sampler, light, lightSampler, this.listsB, this.bArgs);
+						this.bound = false;
+					}
 					this.layer(c, 1, base | 1, d, arena, table, recs, u, atlas, sampler, light, lightSampler, this.lists, this.args, 0);
 					this.layer(c, 1, base | 1, d, arena, table, recs, u, atlas, sampler, light, lightSampler, this.lists, this.args, bank);
 				} else if (SPLIT_A) {
 					this.layer(c, 1, base | 1, d, arena, table, recs, u, atlas, sampler, light, lightSampler, this.lists, this.args);
+				}
+				if (held) {
+					this.bound = false;
+					this.layer(c, 1, base | 1, d, arena, table, recs, u, atlas, sampler, light, lightSampler, this.listsB, this.bArgs);
 				}
 				return split;
 			}
