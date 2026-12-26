@@ -18,7 +18,7 @@ Mục tiêu của một lần nâng không phải là "build được". Một ho
    ./gradlew -p tools/bench classes
    tools/hooks 26.4.1 <bản mới>        # thêm -v để xem dòng bytecode đổi
    ```
-   Đọc hết từng mục. Mục ghi `mcopt's runs in its place` là chỗ code của mcopt chạy thay code game: thay đổi của game ở đó **không bao giờ** tự báo lỗi, phải chép tay sang.
+   Đọc hết từng mục; dưới mỗi mixin có in chú thích của nó, nói nó làm gì và vì sao đúng. Cuối danh sách là các điều kiện `@relies` (mục 3) cần đọc lại. Mục ghi `mcopt's runs in its place` là chỗ code của mcopt chạy thay code game: thay đổi của game ở đó **không bao giờ** tự báo lỗi, phải chép tay sang.
 4. **Sửa cho gắn được**, theo thứ tự: lớp backend (mục 3.1), section và mesh (3.2), vẽ địa hình (3.3), rồi các tối ưu CPU (3.4). Chưa tối ưu gì thêm ở bước này.
 5. **Chứng minh điều kiện.** Chạy hết mục 6. Hook nào đổi hành vi thì đi theo mục 5 (giữ, chỉnh hay thiết kế lại).
 6. **Đo** theo mục 7: gốc và mcopt trên bản mới, rồi đối chiếu bản cũ.
@@ -66,6 +66,18 @@ Ba điều kiện rút ra từ sơ đồ này:
 
 `tools/hooks` in bản đồ đầy đủ từ chính mã nguồn (139 mixin và accessor ở 26.4.1), nên không chép lại danh sách ở đây. Dưới đây là các nhóm quan trọng và điều kiện của chúng. Đường dẫn tính từ `metal/src/main/java/mcopt/metal/`.
 
+**Điều kiện nằm ngoài hàm được hook thì khai báo ngay trong code dựa vào nó**, bằng `@relies` trong javadoc, để `tools/hooks` tự kiểm tra:
+
+```java
+/**
+ * @relies Lớp.hàm: vì sao                                        // báo khi thân hàm đổi, hợp với chỗ chép lại logic của game
+ * @relies Lớp.hàm only from Lớp.a, Lớp$Con.<init>: vì sao        // báo khi có nơi khác gọi, hoặc một nơi thôi gọi
+ * @relies Lớp.trường written only from Lớp.a: vì sao             // hoặc "read only from"
+ */
+```
+
+`tools/hooks 26.4.1` kiểm tra mọi hook và điều kiện trên một phiên bản (trả mã lỗi khác 0 nếu thiếu hay sai). Thêm hay sửa một tối ưu thì khai báo điều kiện của nó cùng lúc. Công cụ chỉ thấy lời gọi trong code của game, không thấy của mod khác, và không thấy luồng hay thứ tự lúc chạy: hai thứ đó vẫn phải đọc theo các bảng dưới đây.
+
 Các hook dễ gãy nhất khi nâng, vì tên do trình biên dịch đặt hoặc nằm trong lớp ẩn danh: `lambda$addSectionsInFrustum$0`, `lambda$byDistance$0`, `lambda$static$429` (khối của `Blocks`, số đổi mỗi khi thêm khối), `Util$2`, và các `this$0` được shadow trong `mixin/own/`. Hook có `method = {…}` liệt kê nhiều hàm chỉ báo lỗi khi **không** hàm nào khớp; `tools/hooks` báo từng hàm thiếu.
 
 ### 3.1 Backend Metal
@@ -86,7 +98,6 @@ Các hook dễ gãy nhất khi nâng, vì tên do trình biên dịch đặt ho�
 | Dựng mesh riêng | `own/OwnMesher`, `OwnBlockRenderer`, `OwnRegion`, `OwnQuads`, `OwnFrapi`; `mixin/ownmesh/OwnMeshCompilerMixin` (thay cả `SectionCompiler.compile`) | Chép lại nguyên logic `compile`: lớp nào vẽ, AO, ánh sáng, màu, chất lỏng, block entity, `VisGraph`. Không khối nào đọc xa hơn 2 khối ngoài section, ánh sáng không quá 1 khối. Ánh sáng không đổi giữa một lần dựng | Worker | `tools/hooks -v` cho `SectionCompiler`, `ModelBlockRenderer`, `FluidRenderer`, `BlockModelLighter`; so ảnh, có nước, kính, lá, khối có mô hình của mod |
 | Đưa mesh vào arena | `mixin/own/OwnRenderSectionMixin`: `addSectionBuffersToUberBuffer`, `setSectionMesh`, `reset`, `releaseSectionMesh` | `doTask` gọi `compile` → `new CompiledSectionMesh` → `addSectionBuffersToUberBuffer` từng lớp → `checkSectionMesh` → `setSectionMesh`, trên **cùng một worker**. Section có `index` cố định trong `ViewArea`. Mọi mesh bị thay đều qua `releaseSectionMesh` | Worker ghi, render thread công bố | Phiên đầu bay qua nhiều chunk; log `mcopt-own reset` phải về `arena … -> 0.0`; `orphans swept` không tăng đều |
 | Hủy dựng dở | `own/OwnLife`; `mixin/own/OwnIntLifeTaskMixin`, `OwnIntLifeSectionMixin`, `OwnIntSectionTaskAccess` | `reset` hủy tác vụ rồi mới đổi mesh, khóa của dispatcher là khóa vào lại được | Worker và render thread, dưới khóa của dispatcher | Bay nhanh qua lại, đổi chiều không gian, F3+A: không có mảnh địa hình cũ nằm lại |
-| Bỏ vùng chép sau khi dựng | `mixin/own/OwnIntCompileRegionMixin` | Không ai đọc `region` sau khi `doTask` trả về | Worker | Đọc `CompileTask` ở bản mới; heap sau khi vào world không tăng |
 | Hàng đợi dựng | `cpu/SectionQueue`, `mixin/cpu/SectionQueueMixin` (thay `add`, `poll`, `size`, `clear`) | Thứ tự ưu tiên của `SectionTaskDynamicQueue` theo khoảng cách tới camera; task bị hủy được bỏ khi lấy ra | Mọi luồng, dưới monitor của hàng đợi | `tools/hooks -v`; tốc độ hiện chunk (mục 7) |
 | Hạn mức section mỗi khung | `mixin/cpu/SectionBudgetMixin` trên `LevelExtractor.extract` | Section không được nhận vẫn **bẩn** và được xét lại khung sau, gần trước xa sau; `hasAllNeighbors` là lời gọi cuối trước khi nhận | Render thread | Khung khựng khi bay, và `caught up s` không tăng so với gốc |
 | Danh sách nhìn thấy | `own/OwnVisible`, `OwnIntListsMixin`, `cpu/FogOcclusion` | `addSectionsInFrustum` là chỗ duy nhất thêm vào danh sách; `clearVisibleSections` là chỗ duy nhất xóa; hết sương mù thì không thấy gì | Render thread | So ảnh ở mép sương mù; block entity vẫn hiện (rương, bảng, cờ) |
@@ -111,6 +122,7 @@ Tất cả các mục trên chạy ở render thread; phần chọn quad chạy 
 | Ghi đỉnh nhanh: `FastCube`, `FastItems`, `FastParticles`, `FastText`, `DecalVertex`, `MatrixVertexMixin`, `IntrinsicsBufferBuilderMixin`, `ShadowVertexMixin` | Bố cục byte của `BufferBuilder` và `VertexFormat` (thứ tự phần tử, độ lệch, màu ABGR), thứ tự bốn góc của quad | Định dạng đỉnh đổi thì phải sửa độ lệch. So ảnh: kho đồ, chữ, hạt, bóng, vết nứt khi đập khối |
 | Bộ đệm theo khung: `StagedDirectMixin`, `StagedKeepMixin` | `StagedVertexBuffer` chỉ phát ra bộ đệm GPU đã dùng xong; hai lời gọi trong `endFrame` đúng thứ tự (`forEach` đóng, `clear` thứ hai) | Metal validation; nhiều thực thể, vật phẩm và GUI cùng lúc |
 | Hạt: `ParticleMove`, `mixin/cpu/ParticleMoveMixin`, `ParticleMoveTickMixin` | Trong một `ParticleEngine.tick` không khối nào đổi, nên câu trả lời nhớ được tới hết tick; hạt chỉ va vào khối, và duyệt đúng những ô mà `BlockCollisions` duyệt | Đọc `Particle.move`; mưa, tuyết và lá rơi dừng đúng trên mặt khối |
+| Lưới section: `SectionRing`, `mixin/cpu/SectionRingMixin` | Sau khi tạo, chỉ `RotatingSectionStorage.repositionCenter` gọi `setSectionNode`; một ô giữ nguyên section chừng nào cột chunk của nó còn trong tầm | `tools/hooks` (`@relies`); bay qua lại và dịch chuyển xa: không thiếu, không lặp chunk |
 | Màu và hình: `TintCache`, `QuadShape`, `BiomeColorMixin`, `AnimAll` | Màu chỉ phụ thuộc khối, vị trí và biome; bảng màu chỉ đổi khi nạp lại tài nguyên | Đổi gói tài nguyên trong game; so ảnh ở ranh giới biome |
 | Khởi động: `Startup`, `mixin/startup/*`, `Preload` | Thứ tự khởi tạo của `Blocks`, `Bootstrap`, `Main` | `-Dmcopt.startup.blockCache=digest` và `parallel-digest` phải in cùng một giá trị |
 | Nhịp khung: `FrameWait`, `FramerateLimiterMixin`, `BeforePollMixin`, `EdgeCap`, `Qos`, `mixin/qos/*` | Hạn khung tính từ lúc lần chờ trước kết thúc; tên và cách tạo luồng `Worker-Main` | Giới hạn 60, 120 và không giới hạn; vsync bật và tắt |
@@ -166,6 +178,7 @@ Theo thứ tự, dừng ở bước hỏng đầu tiên. Chuẩn bị một lầ
 ```sh
 # 1. Hook: đọc hết khác biệt
 tools/hooks <bản cũ> <bản mới> -v
+tools/hooks <bản mới>                 # sau khi sửa: không còn hook thiếu hay điều kiện sai
 
 # 2. Mọi mixin gắn được, kể cả lớp chưa nạp (phải in "audit: every mixin applied")
 ./gradlew :metal:build
@@ -308,7 +321,9 @@ Các ngưỡng trên lấy từ độ lệch giữa những lượt lặp của 
 
 ## 10. Việc biết trước cho lần nâng tới
 
-- `mixin/edge/GenSignalMixin` vẫn liệt kê `generateBiomes`, hàm có tới 26.3 và mất từ 26.4 (nay là `generateNoiseBiomes` và `upscaleBiomes`). Ảnh hưởng nhỏ: chunk dở đúng ở bước đó chỉ báo hiệu từ bước sau. Sửa khi đụng tới file này.
+- **Đã sót ở lần nâng 26.3 → 26.4.1**, chỉ thấy khi đọc lại từng mục `code changed` của `tools/hooks`. Cả hai vẫn gắn được và không báo lỗi gì:
+  - `DirectionNearestMixin` giữ giá trị khởi đầu của 26.3 (`Float.MIN_VALUE`, nay là âm vô cực), nên vectơ 0 cho NORTH thay vì DOWN.
+  - Mixin bỏ vùng chép sau khi dựng thành thừa: `CompileTask.complete()` của 26.4 đã tự nhả tác vụ. Đã gỡ.
 - **Vào world hiện đủ chunk chậm hơn gốc** (mục 7.3). `-Dbench.trace=true` cho thấy chunk về chậm chứ không phải dựng chậm: hàng đợi dựng gần như trống, cả 10 nhân đều kín, JIT của Java dùng khoảng 4 nhân, các luồng nạp chunk 2–3 nhân. Đã thử, không giữ cách nào:
   - Nâng QoS của các luồng nạp chunk trong lúc vào world: không nhanh hơn (4,91 giây so với 4,64 khi tắt, 4 lượt).
   - Chạy nóng bộ dựng mesh trên địa hình mẫu ở màn hình chính: không rõ lợi (4,29 so với 4,38, có lượt 5,74; 5 lượt). Gặp world thật, nhiều hàm vẫn bị biên dịch lại.

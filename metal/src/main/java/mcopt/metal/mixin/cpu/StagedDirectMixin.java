@@ -21,6 +21,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * vertex and index buffers themselves. Vanilla copies them into a mapped staging buffer and records a GPU copy from there; our buffers
  * are the CPU's memory too, and the pool hands out only buffers the GPU is done with (checked: otherwise vanilla's way). Same bytes at
  * the same offsets.
+ *
+ * @relies StagedVertexBuffer$GpuBufferPool.tryRecycleBuffers: only buffers whose fence has passed become available
+ * @relies StagedVertexBuffer$GpuBufferPool.acquire only from StagedVertexBuffer.upload, StagedVertexBuffer.uploadDrawsToBuffers: no other
+ *     holder of the pool's buffers
  */
 @Mixin(StagedVertexBuffer.class)
 abstract class StagedDirectMixin {

@@ -28,6 +28,7 @@ abstract class QuadShapeLighterMixin {
 	@Overwrite
 	private void prepareQuadShape(BlockAndTintGetter level, BlockState state, BlockPos pos, BakedQuad quad, boolean ambientOcclusion) {
 		QuadShape.Holder shape = (QuadShape.Holder) (Object) quad;
+		if ((shape.mcopt$shapeFlags() & QuadShape.LATER) != 0) shape.mcopt$workOut();
 		if (ambientOcclusion) {
 			// SizeInfo: DOWN 0, UP 1, NORTH 2, SOUTH 3, WEST 4, EAST 5, FLIP_DOWN 6 ... FLIP_EAST 11
 			float minX = shape.mcopt$minX(), minY = shape.mcopt$minY(), minZ = shape.mcopt$minZ();

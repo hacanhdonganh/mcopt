@@ -29,6 +29,17 @@ import org.jspecify.annotations.Nullable;
  * arithmetic, blends, tints and quad order, so the same QuadInstance reaches the output for every quad. What goes: the BlockPos
  * objects (relative / setWithOffset), the list iterators, the lighter's hash caches. Tables: vanilla's AdjacencyInfo and
  * AmbientVertexRemap, generated from its source (indexed by Direction.ordinal(), which is get3DDataValue()).
+ *
+ * @relies net.minecraft.client.renderer.block.ModelBlockRenderer.tesselateBlock: its logic is copied here
+ * @relies net.minecraft.client.renderer.block.ModelBlockRenderer.tesselateAmbientOcclusion: its logic is copied here
+ * @relies net.minecraft.client.renderer.block.ModelBlockRenderer.tesselateFlat: its logic is copied here
+ * @relies net.minecraft.client.renderer.block.ModelBlockRenderer.shouldRenderFace: its logic is copied here
+ * @relies net.minecraft.client.renderer.block.ModelBlockRenderer.putQuadWithTint: its logic is copied here
+ * @relies net.minecraft.client.renderer.block.ModelBlockRenderer.computeTintColor: its logic is copied here
+ * @relies net.minecraft.client.renderer.block.BlockModelLighter.prepareQuadAmbientOcclusion: its lighting is copied here
+ * @relies net.minecraft.client.renderer.block.BlockModelLighter.prepareQuadFlat: its lighting is copied here
+ * @relies net.minecraft.client.renderer.block.BlockModelLighter.prepareQuadShape: its lighting is copied here
+ * @relies net.minecraft.client.renderer.block.BlockModelLighter.getLightCoords: its lighting is copied here
  */
 final class OwnBlockRenderer {
 	static final boolean ON = Boolean.getBoolean("mcopt.own.mesh.ao");

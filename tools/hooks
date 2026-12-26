@@ -5,12 +5,21 @@
   tools/hooks 26.4.1 26.5         only what differs: hooked classes or methods that are gone, whose code changed, or whose class
                                   gained or lost fields (a shadow or an order of writes may no longer hold); then the shaders
   tools/hooks 26.4.1 26.5 -v      with the changed lines of each method's bytecode
+  tools/hooks 26.4.1              whether this version has every hooked method, and whether what mcopt relies on is so in it
+
+What mcopt relies on beyond the methods it hooks is declared in the javadoc of the code that relies on it, in any source file:
+  @relies Class.method: why                       read again when that method's code changes
+  @relies Class.method only from A.x, B.<init>: why       nothing else in the game calls it (or makes a method reference to it)
+  @relies Class.field written only from A.x: why          (or "read only from")
+Classes by their full name, or by the simple one if the file imports them; nested ones with a $. The methods after "from" by simple
+class name; a lambda counts as the method it is written in, a method reference as "Class.(reference)". A mixin's javadoc, which says
+what it does and why that is right, is printed under its changes.
 
 The versions' jars come from Loom's cache: a build with that minecraft_version in gradle.properties (or "./gradlew -p tools/bench classes")
 puts one there. A hook that still applies can still be wrong: read every method listed as changed. "in its place" marks the hooks that
 may skip the game's own code: they apply without an error whatever that code has become, so its changes must be carried over by hand.
 """
-import difflib, functools, json, pathlib, re, subprocess, sys, zipfile
+import difflib, functools, json, pathlib, re, struct, subprocess, sys, zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent / "metal/src/main"
 CACHE = pathlib.Path.home() / ".gradle/caches/fabric-loom/minecraftMaven/net/minecraft/minecraft-merged-deobf"
@@ -37,14 +46,45 @@ def member(text, at):
     return m[1] if m else None
 
 
+def comment(text):
+    """A comment's words, without its stars."""
+    return re.sub(r"^\s*(?:/\*\*|\*(?!/))?[ \t]?|\s*\*/\s*$", "", text, flags=re.M).strip()
+
+
+def imported(text):
+    return {i.rsplit(".", 1)[1]: i for i in re.findall(r"^import ([\w.]+);", text, re.M)}
+
+
+def relied():
+    """Every @relies: (file, class, member, None or "read" or "written" or "called", the only places, why)."""
+    for source in sorted((ROOT / "java").rglob("*.java")):
+        text = source.read_text()
+        for doc in re.findall(r"/\*\*.*?\*/", text, re.S) if "@relies" in text else []:
+            for tag in re.split(r"^@", comment(doc), flags=re.M)[1:]:
+                if not tag.startswith("relies"):
+                    continue
+                tag = " ".join(tag.split())
+                m = re.fullmatch(r"relies ([\w.$]+)\.([\w$]+|<init>)(?: (?:(read|written) )?only from ([^:]+))?: (.+)", tag)
+                if not m:
+                    sys.exit(f"{source.name}: not understood: @{tag}")
+                first, *rest = m[1].split("$", 1)
+                cls = "$".join([imported(text).get(first, first)] + rest)
+                if "." not in cls:
+                    sys.exit(f"{source.name}: {first} is not imported: give its full name: @{tag}")
+                places = {x.strip() for x in m[4].split(",")} if m[4] else None
+                yield source.stem, cls, m[2], (m[3] or "called") if places else None, places, m[5]
+
+
 def mixins():
     for config in sorted((ROOT / "resources").glob("*.mixins.json")):
         j = json.loads(config.read_text())
         for name in j.get("client", []) + j.get("mixins", []):
             source = ROOT / "java" / (j["package"] + "." + name).replace(".", "/")
             text = source.with_suffix(".java").read_text()
-            imports = {i.rsplit(".", 1)[1]: i for i in re.findall(r"^import ([\w.]+);", text, re.M)}
+            imports = imported(text)
             a = re.search(r"^@Mixin\(", text, re.M)
+            docs = re.findall(r"^/\*\*.*?\*/", text[:a.start()], re.M | re.S)
+            doc = re.split(r"^@relies", comment(docs[-1]), flags=re.M)[0].strip() if docs else ""
             head = arguments(text, a.end() - 1)
             targets = re.findall(r'targets\s*=\s*\{?\s*"([^"]+)"', head)
             for c in re.findall(r"([\w.]+)\.class", head):
@@ -65,15 +105,106 @@ def mixins():
                 if n and not named and m[1] in ("Accessor", "Invoker"):
                     n = re.sub(r"^(?:\w+\$)?(?:get|set|is|call|invoke)?(\w)", lambda x: x[1].lower(), n)
                 hooks.append((m[1] + (" in its place" if m[1] == "Overwrite" else ""), n or "?", "", ""))
-            yield config.stem.replace(".mixins", ""), name, targets, hooks
+            yield config.stem.replace(".mixins", ""), name, targets, hooks, doc
+
+
+def game(version):
+    jar = CACHE / version / f"minecraft-merged-deobf-{version}.jar"
+    if not jar.exists():
+        sys.exit(f"{version} is not in Loom's cache ({jar})")
+    return jar
+
+
+@functools.cache
+def files(version):
+    with zipfile.ZipFile(game(version)) as z:
+        return {n[:-6].replace("/", "."): z.read(n) for n in z.namelist() if n.endswith(".class")}
+
+
+@functools.cache
+def pool(version, cls):
+    """(the classes it extends and implements, {(class, member)} it names, those it makes method references to), from the class file."""
+    b = files(version).get(cls)
+    if b is None:
+        return (), set(), set()
+    count, at, entries, i = struct.unpack(">H", b[8:10])[0], 10, {}, 1
+    sizes = {3: 4, 4: 4, 5: 8, 6: 8, 7: 2, 8: 2, 9: 4, 10: 4, 11: 4, 12: 4, 15: 3, 16: 2, 17: 4, 18: 4, 19: 2, 20: 2}
+    while i < count:
+        tag = b[at]
+        if tag == 1:
+            n = struct.unpack(">H", b[at + 1:at + 3])[0]
+            entries[i] = (1, b[at + 3:at + 3 + n].decode("utf-8", "replace"))
+            at += 3 + n
+        else:
+            data = b[at + 1:at + 1 + sizes[tag]]
+            entries[i] = (tag, *(struct.unpack(">BH", data) if tag == 15 else struct.unpack(f">{len(data) // 2}H", data)))
+            at += 1 + sizes[tag]
+        i += 2 if tag in (5, 6) else 1
+    name = lambda k: entries[entries[k][1]][1].replace("/", ".")
+    parent, faces = struct.unpack(">HH", b[at + 4:at + 8])
+    up = [parent] * (parent > 0) + list(struct.unpack(f">{faces}H", b[at + 8:at + 8 + 2 * faces]))
+    named = lambda members: {(name(m[1]), entries[entries[m[2]][1]][1]) for m in members}
+    return tuple(name(k) for k in up), named(e for e in entries.values() if 9 <= e[0] <= 11), \
+        named(entries[e[2]] for e in entries.values() if e[0] == 15 and e[1] >= 5)
+
+
+@functools.cache
+def above(version, cls):
+    return {cls}.union(*(above(version, c) for c in pool(version, cls)[0]))
+
+
+def places(version, cls, name, how):
+    """Where the game calls this method, or reads or writes this field: {"Class.method"}. A call through a subclass or an interface
+    counts, and every method of that name."""
+    # (a constructor is called by its own class's name only: through a parent it would be the parent's)
+    related = lambda owner: owner == cls or name != "<init>" and (cls in above(version, owner) or owner in above(version, cls))
+    short = lambda c: c.rsplit(".", 1)[-1]
+    some = tuple(sorted(c for c, b in files(version).items() if name.encode() in b
+        and any(n == name and related(o) for o, n in pool(version, c)[1])))
+    op = {"called": r"invoke\w+", "read": "get(?:field|static)", "written": "put(?:field|static)"}[how]
+    use = re.compile(op + r"\s+// (?:Interface)?(?:Method|Field) (?:([^:]+)\.)?\"?" + re.escape(name) + r"\"?:")
+    out = set()
+    for c, found in classes(version, some).items() if some else ():
+        for method, overloads in found.items():
+            inside = re.sub(r"^lambda\$(.+)\$\d+$", r"\1", method)
+            inside = {"new": "<init>", "static": "<clinit>"}.get(inside, inside) if inside != method else method
+            for line in (l for o in overloads for l in o[1]):
+                m = use.match(line)
+                if m and related((m[1] or c).strip('"').replace("/", ".")):
+                    out.add(f"{short(c)}.{inside}")
+        if how == "called" and any(n == name and related(o) for o, n in pool(version, c)[2]):
+            out.add(f"{short(c)}.(reference)")
+    return out
+
+
+def reliance(versions):
+    """What mcopt relies on that changed between the versions, or isn't so in the last of them."""
+    found = list(relied())
+    names = tuple(sorted({f[1] for f in found}))
+    sides = [classes(v, names) for v in versions] if found else []
+    asked, broken = {}, 0
+    for file, cls, name, how, only, why in found:
+        code = [side.get(cls, {}).get(name) for side in sides]
+        label, notes = f"{cls.rsplit('.', 1)[-1]}.{name}", []
+        if not code[-1]:
+            notes.append("GONE" if code[0] else "not found")
+        elif code[0] != code[-1]:
+            notes.append("changed" if code[0] else "new")
+        if code[-1] and only:
+            key = cls, name, how
+            now = asked[key] if key in asked else asked.setdefault(key, places(versions[-1], *key))
+            notes += [f"also {how} from {p}" for p in sorted(now - only)] + [f"no longer {how} from {p}" for p in sorted(only - now)]
+        if notes:
+            broken += 1
+            print(f"{file} relies on {label}: {'; '.join(notes)}\n      {why}")
+    print(f"{broken} of {len(found)} things mcopt relies on to read again")
+    return broken
 
 
 @functools.cache
 def classes(version, names):
     """{class: {name: [(declaration, code)]}} of the classes this version has."""
-    jar = CACHE / version / f"minecraft-merged-deobf-{version}.jar"
-    if not jar.exists():
-        sys.exit(f"{version} is not in Loom's cache ({jar})")
+    jar = game(version)
     text = subprocess.run(["javap", "-p", "-c", "-constants", "-cp", str(jar), *names], capture_output=True, text=True).stdout
     return {c: members(c, t) for t in text.split("Compiled from ")[1:]
         for c in re.findall(r"^[\w ]*?(?:class|interface|enum|record) ([\w.$]+)", t.split("\n", 1)[1])[:1]}
@@ -95,6 +226,7 @@ def members(cls, text):
             else:
                 # instruction offsets and constant pool numbers move with any change: only what they mean is compared
                 l = re.sub(r"^\s*\d+: ", "", re.sub(r"#\d+(,\s+\d+)?\s*", "", l))
+                l = re.sub(r"^\s*\d+\s+\d+\s+\d+(?=\s+(?:any|Class ))", "", l)  # (an exception table's row)
                 code.append(re.sub(r"^((?:if\w*|goto(?:_w)?)\s+)\d+", r"\1", l.strip()))
     return out
 
@@ -102,13 +234,15 @@ def members(cls, text):
 def main():
     verbose = "-v" in sys.argv
     versions = [a for a in sys.argv[1:] if a != "-v"]
-    if len(versions) not in (0, 2):
+    if len(versions) > 2 or any(v.startswith("-") for v in versions):
         sys.exit(__doc__)
+    alone = len(versions) == 1
+    versions *= 2 if alone else 1
     config = None
     bad = same = 0
     found = list(mixins())
     names = tuple(sorted({t for m in found for t in m[2] if t.startswith(("net.minecraft", "com.mojang"))}))
-    for file, name, targets, hooks in found:
+    for file, name, targets, hooks, doc in found:
         if not versions:
             if file != config:
                 print(f"\n{file}")
@@ -149,8 +283,12 @@ def main():
                 bad += 1
                 print(f"{name} -> {t}")
                 print("\n".join("    " + n for n in notes))
+                print("\n".join("      | " + l for l in (doc or "(no javadoc: say what it relies on)").split("\n")))
             else:
                 same += 1
+    if alone:
+        print(f"\n{bad} mixins with something missing in {versions[0]}, {same} classes with everything")
+        sys.exit(1 if reliance(versions[:1]) + bad else 0)
     if versions:
         shaders = []
         for v in versions:
@@ -160,7 +298,8 @@ def main():
             a, b = shaders[0].get(n), shaders[1].get(n)
             if a != b:
                 print(f"shader {n[len('assets/minecraft/shaders/'):]}: {'new' if a is None else 'gone' if b is None else 'changed'}")
-        print(f"\n{bad} hooked classes to read, {same} unchanged between {versions[0]} and {versions[1]}")
+        print(f"\n{bad} hooked classes to read, {same} unchanged between {versions[0]} and {versions[1]}\n")
+        reliance(versions)
 
 
 main()

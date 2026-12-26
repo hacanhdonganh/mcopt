@@ -7,6 +7,8 @@ package mcopt.metal.cpu;
  * BakedQuad constructor (QuadShapeBakedQuadMixin): the six bounds (same Math.min / Math.max from the same start values, corners in the
  * same order) and flags for vanilla's facePartial and the quad's half of faceCubic. Only faceCubic's isCollisionShapeFullBlock, which
  * depends on the block, stays per block, asked exactly when vanilla asks it. Same faceShape, facePartial and faceCubic.
+ *
+ * @relies net.minecraft.client.renderer.block.BlockModelLighter.prepareQuadShape: its bounds and flags are worked out here, once a quad
  */
 public final class QuadShape {
 	public static final boolean ON = Boolean.getBoolean("mcopt.cpu.quadShape");
@@ -16,9 +18,13 @@ public final class QuadShape {
 	public static final int FLAT = 2;
 	/** ... and lies on the block face it faces (faceCubic true without asking the block) */
 	public static final int BOUNDARY = 4;
+	/** not worked out yet (a fluid's quad): call mcopt$workOut first */
+	public static final int LATER = 8;
 
 	/** BakedQuad, through QuadShapeBakedQuadMixin. */
 	public interface Holder {
+		void mcopt$workOut();
+
 		float mcopt$minX();
 
 		float mcopt$minY();

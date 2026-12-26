@@ -19,6 +19,10 @@ import org.jspecify.annotations.Nullable;
  * than REKEY blocks from there, so the order may differ from vanilla's by that much between tasks of nearly the same distance.
  * Which sections compile is unchanged, so the picture is too. Cancelled tasks leave when they reach the top, as vanilla's leave
  * when a poll walks past them; size counts them until then, as vanilla's does.
+ *
+ * @relies net.minecraft.client.renderer.chunk.SectionTaskDynamicQueue.tasks read only from SectionTaskDynamicQueue.add,
+ *     SectionTaskDynamicQueue.clear, SectionTaskDynamicQueue.poll, SectionTaskDynamicQueue.removeTaskByIndex, SectionTaskDynamicQueue.size:
+ *     nothing reads the list that stays empty here
  */
 public final class SectionQueue {
 	private static final double REKEY = 8.0;

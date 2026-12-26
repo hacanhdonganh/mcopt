@@ -16,6 +16,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * farthest first, ties in index order. Here the same distances (the same DistanceFunction on the same points) become one long per
  * quad, the distance as an int ordered as Float.compare orders floats (NaN last, -0 before 0), inverted for farthest first, above
  * the index, and Arrays.sort sorts those primitives: the same order, ties included, without a comparator call per comparison.
+ *
+ * @relies com.mojang.blaze3d.vertex.VertexSorting.byDistance: the same order, ties included
  */
 @Mixin(VertexSorting.class)
 interface VertexSortMixin {

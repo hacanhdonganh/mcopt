@@ -8,7 +8,11 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-/** -Dmcopt.own.int.visible (OwnVisible): each section's position as vanilla adds it to its visible list. */
+/**
+ * -Dmcopt.own.int.visible (OwnVisible): each section's position as vanilla adds it to its visible list.
+ *
+ * @relies SectionOcclusionGraph.addSectionsInFrustum only from LevelExtractor.applyFrustum: the only place that fills the visible list
+ */
 @Mixin(SectionOcclusionGraph.class)
 abstract class OwnIntVisibleMixin {
 	@Redirect(method = "lambda$addSectionsInFrustum$0", at = @At(value = "INVOKE", target = "Ljava/util/List;add(Ljava/lang/Object;)Z", ordinal = 0))

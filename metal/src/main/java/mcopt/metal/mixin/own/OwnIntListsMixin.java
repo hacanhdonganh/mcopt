@@ -19,6 +19,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * index count; the skip returns the same 0 with the same empty lists. Any vanilla-held layer (improved transparency, a layer outside
  * the compact range, the frame after a toggle) makes a buffer non-empty and the walk runs as before. Checked under vanilla's own
  * lock, as its walk reads the buffers.
+ *
+ * @relies SectionRenderDispatcher.getRenderSectionSlice: null for a layer whose uber buffer is empty
  */
 @Mixin(LevelRenderer.class)
 abstract class OwnIntListsMixin {

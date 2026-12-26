@@ -17,6 +17,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * every resource reload); 26.3 works each out on every call (an Optional, for foliage a Supplier, the clamps and the colormap lookup),
  * and the section compiler calls them for every tinted block and every position of its biome blend. Here each is kept per biome with the
  * colormap array it came from, and worked out again (vanilla's way) when that array changes. Same colours.
+ *
+ * @relies net.minecraft.world.level.GrassColor.pixels written only from GrassColor.<clinit>, GrassColor.init: a new colormap is a new array
+ * @relies net.minecraft.world.level.FoliageColor.pixels written only from FoliageColor.<clinit>, FoliageColor.init: the same
+ * @relies net.minecraft.world.level.DryFoliageColor.pixels written only from DryFoliageColor.<clinit>, DryFoliageColor.init: the same
+ * @relies Biome.climateSettings written only from Biome.<init>: fixed for a biome's life
+ * @relies Biome.specialEffects written only from Biome.<init>: fixed for a biome's life
  */
 @Mixin(Biome.class)
 abstract class BiomeColorMixin {

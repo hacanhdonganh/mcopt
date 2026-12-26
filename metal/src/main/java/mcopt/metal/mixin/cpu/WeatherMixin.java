@@ -24,6 +24,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * tick, the camera's block or the radius. Here those are kept from the last walk until one of them changes; each frame only
  * makes the columns from them with that frame's partial tick, by vanilla's own arithmetic, so the columns are the ones vanilla
  * would make in that tick. What the frame-to-frame motion of the rain needs (the texture offsets) is still per frame.
+ *
+ * @relies net.minecraft.client.renderer.WeatherEffectRenderer.createRainColumnInstance: the columns are made by the same arithmetic here
+ * @relies net.minecraft.client.renderer.WeatherEffectRenderer.createSnowColumnInstance: the columns are made by the same arithmetic here
  */
 @Mixin(WeatherEffectRenderer.class)
 abstract class WeatherMixin {

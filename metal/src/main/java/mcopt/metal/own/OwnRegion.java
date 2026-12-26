@@ -27,6 +27,12 @@ import org.jspecify.annotations.Nullable;
  * block are read from vanilla's RenderSectionRegion and the live light engine once per position, then served from flat arrays
  * (generation-stamped, so nothing is cleared between compiles). Values are what vanilla reads at that moment: identical output
  * for a scene whose light doesn't change mid-compile (vanilla's own 100-entry light cache makes the same assumption).
+ *
+ * @relies RenderSectionRegion.getBlockState: answered from our copy
+ * @relies RenderSectionRegion.getFluidState: answered from our copy
+ * @relies RenderSectionRegion.getBlockEntity: answered from our copy
+ * @relies RenderSectionRegion.getBlockTint: answered from our copy
+ * @relies RenderSectionRegion.getLightEngine: answered from our copy
  */
 public final class OwnRegion implements BlockAndTintGetter {
 	private static final int S = 20, L = 18;

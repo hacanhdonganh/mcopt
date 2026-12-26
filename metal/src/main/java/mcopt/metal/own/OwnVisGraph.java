@@ -7,6 +7,12 @@ import net.minecraft.core.Direction;
  * -Dmcopt.own.mesh.vis=true: vanilla's VisGraph restated: the same rule (fewer than 256 opaque cells: all visible; all opaque:
  * none; else flood every open edge cell's component and connect all the faces it touches), on a long[64] bit set and a reused
  * int queue, faces as a bit mask. The result is the same union of face pairs whatever the flood order. One per thread.
+ *
+ * @relies net.minecraft.client.renderer.chunk.VisGraph.setOpaque: restated here
+ * @relies net.minecraft.client.renderer.chunk.VisGraph.resolve: restated here
+ * @relies net.minecraft.client.renderer.chunk.VisGraph.floodFill: restated here
+ * @relies net.minecraft.client.renderer.chunk.VisGraph.addEdges: restated here
+ * @relies net.minecraft.client.renderer.chunk.VisGraph.getNeighborIndexAtFace: restated here
  */
 final class OwnVisGraph {
 	static final boolean ON = Boolean.getBoolean("mcopt.own.mesh.vis");

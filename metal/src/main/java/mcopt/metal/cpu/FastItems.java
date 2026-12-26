@@ -27,6 +27,18 @@ import org.joml.Vector3fc;
  * doesn't touch the missing-element mask). Any other format, a line topology, a builder no longer building or within four vertices of its
  * limit takes vanilla's default (which then fails or goes on exactly as before). A mod hooking BufferBuilder.addVertex no longer sees
  * these quads' vertices (none of the mods tested hooks it); turn this off if one needs to.
+ *
+ * @relies com.mojang.blaze3d.vertex.VertexConsumer.putBakedQuad: mcopt's vertex writers leave the same bytes and state
+ * @relies com.mojang.blaze3d.vertex.BufferBuilder.putNormals: mcopt's vertex writers leave the same bytes and state
+ * @relies com.mojang.blaze3d.vertex.BufferBuilder.putPackedUv: mcopt's vertex writers leave the same bytes and state
+ * @relies com.mojang.blaze3d.vertex.BufferBuilder.putRgba: mcopt's vertex writers leave the same bytes and state
+ * @relies com.mojang.blaze3d.vertex.BufferBuilder.putVec3f: mcopt's vertex writers leave the same bytes and state
+ * @relies com.mojang.blaze3d.vertex.BufferBuilder.normalIntValue: mcopt's vertex writers leave the same bytes and state
+ * @relies com.mojang.blaze3d.vertex.BufferBuilder.uvShort: mcopt's vertex writers leave the same bytes and state
+ * @relies com.mojang.blaze3d.vertex.BufferBuilder.beginVertex: mcopt's vertex writers leave the same bytes and state
+ * @relies com.mojang.blaze3d.vertex.BufferBuilder.endLastVertex: mcopt's vertex writers leave the same bytes and state
+ * @relies com.mojang.blaze3d.vertex.QuadInstance.getColor: what a quad's vertex is coloured and lit with
+ * @relies com.mojang.blaze3d.vertex.QuadInstance.getLightCoordsWithEmission: what a quad's vertex is coloured and lit with
  */
 public final class FastItems {
 	private static final String PROP = System.getProperty("mcopt.cpu.items", "");

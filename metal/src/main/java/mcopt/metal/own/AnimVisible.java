@@ -25,6 +25,10 @@ import org.jspecify.annotations.Nullable;
  * nothing else showed it. Only the blocks atlas: the others (items, particles, GUI) animate as vanilla. Needs our near terrain with
  * our mesher and the visible list (mcopt.own.mesh, mcopt.own.int.visible); without them nothing is left out. A mesh compiled before
  * the atlas's index existed or against an older one counts as using every sprite.
+ *
+ * @relies net.minecraft.client.renderer.texture.SpriteContents$AnimationState.tick: a state's frame goes on without being drawn
+ * @relies net.minecraft.client.renderer.texture.SpriteContents$AnimationState.needsToDraw: a state's frame goes on without being drawn
+ * @relies net.minecraft.client.renderer.texture.SpriteContents$AnimationState.drawToAtlas: a state's frame goes on without being drawn
  */
 public final class AnimVisible {
 	public static final boolean ON = Boolean.getBoolean("mcopt.own.int.animVisible") && OwnVisible.ON && OwnMesher.ON;

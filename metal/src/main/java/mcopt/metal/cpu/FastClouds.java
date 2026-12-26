@@ -14,6 +14,12 @@ import org.lwjgl.system.MemoryUtil;
  * <p>Bit-identical: vanilla's loops in vanilla's order, its cell tests and encoding, the same faces. (Sodium's version gives only the
  * four cells next to the camera's their interior faces, vanilla the eight around it; this keeps vanilla's.) A face that wouldn't fit
  * throws BufferOverflowException as the put would; a buffer that isn't direct takes vanilla's path.
+ *
+ * @relies net.minecraft.client.renderer.CloudRenderer.buildMesh: its loops and encoding are copied here
+ * @relies net.minecraft.client.renderer.CloudRenderer.tryBuildCell: its loops and encoding are copied here
+ * @relies net.minecraft.client.renderer.CloudRenderer.buildFlatCell: its loops and encoding are copied here
+ * @relies net.minecraft.client.renderer.CloudRenderer.buildExtrudedCell: its loops and encoding are copied here
+ * @relies net.minecraft.client.renderer.CloudRenderer.encodeFace: its loops and encoding are copied here
  */
 public final class FastClouds {
 	private static final String PROP = System.getProperty("mcopt.cpu.clouds", "");

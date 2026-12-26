@@ -7,7 +7,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** The dispatcher going away (new level, resource reload) takes our sections with it. */
+/**
+ * The dispatcher going away (new level, resource reload) takes our sections with it.
+ *
+ * @relies SectionRenderDispatcher.dispose only from LevelRenderer.resetLevelRenderData: never while a frame is being drawn, as our buffers go
+ *     at once
+ */
 @Mixin(SectionRenderDispatcher.class)
 abstract class OwnSectionDispatcherMixin {
 	@Inject(method = "dispose", at = @At("HEAD"))

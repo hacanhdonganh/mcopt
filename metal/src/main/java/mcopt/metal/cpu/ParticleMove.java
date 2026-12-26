@@ -22,6 +22,10 @@ import net.minecraft.world.phys.Vec3;
  *
  * <p>While the engine ticks its particles no block changes, so the answer for a range of cells is remembered until that tick's end (the
  * smoke of one fire shares its cells).
+ *
+ * @relies net.minecraft.client.particle.ParticleEngine.tick only from Minecraft.tick: no block changes until it returns
+ * @relies net.minecraft.world.level.BlockCollisions.computeNext: the cells it walks and the ones it skips, copied here
+ * @relies net.minecraft.world.entity.Entity.collideBoundingBox: gives the movement back unchanged when no shape is found
  */
 public final class ParticleMove {
 	private static final double EPS = 1.0E-7;

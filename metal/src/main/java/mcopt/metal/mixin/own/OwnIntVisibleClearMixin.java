@@ -7,7 +7,13 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** -Dmcopt.own.int.visible (OwnVisible): a new generation whenever vanilla clears its visible list; its section set dropped with the ViewArea. */
+/**
+ * -Dmcopt.own.int.visible (OwnVisible): a new generation whenever vanilla clears its visible list; its section set dropped with the ViewArea.
+ *
+ * @relies LevelRenderer.visibleSections read only from LevelRenderer.clearVisibleSections, LevelRenderer.extractSectionDrawGroups,
+ *     LevelRenderer.scheduleTranslucentSectionResort, LevelRenderer.visibleSections: cleared nowhere else
+ * @relies net.minecraft.client.renderer.extract.LevelExtractor.applyFrustum: clears the list, then fills it
+ */
 @Mixin(LevelRenderer.class)
 abstract class OwnIntVisibleClearMixin {
 	@Inject(method = "clearVisibleSections", at = @At("HEAD"))

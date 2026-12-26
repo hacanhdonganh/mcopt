@@ -15,6 +15,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * -Dmcopt.cpu.shadows=true: Sodium's entity shadow path. ShadowFeatureRenderer.shadowVertex transforms each shadow corner into a new
  * Vector3f before the one-call addVertex; here the same transformPosition goes into a vector kept per thread and the same addVertex
  * follows (light 15728880, no overlay, normal up, as vanilla's constants): bit-identical.
+ *
+ * @relies net.minecraft.client.renderer.feature.ShadowFeatureRenderer.shadowVertex: the same corners
  */
 @Mixin(ShadowFeatureRenderer.class)
 abstract class ShadowVertexMixin {

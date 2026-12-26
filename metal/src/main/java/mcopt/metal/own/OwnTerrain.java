@@ -39,6 +39,12 @@ import org.lwjgl.system.MemoryUtil;
  * compiled section on the GPU (vanilla's distance rule, the view frustum, back-facing buckets) into two instance lists, and
  * one instanced indirect draw per layer pulls the quads from the arena and shades them as vanilla's core/terrain does.
  * Translucent stays on vanilla's path for now.
+ *
+ * @relies com.mojang.renderpearl.api.commands.CommandEncoder.submit only from Minecraft.renderFrame: one submit a frame, so memory given up in
+ *     frame F is free at frame F + FRAMES
+ * @relies net.minecraft.client.renderer.LevelRenderer.executeSolid only from LevelRenderer.addMainPass: the terrain is drawn once a submit
+ * @relies net.minecraft.client.renderer.extract.LevelExtractor.setLevel only from Minecraft.updateLevelInEngines: a level goes outside of
+ *     drawing
  */
 public final class OwnTerrain {
 	/** The switch; the mixins (mcopt-metal-own.mixins.json) apply only with it and without Sodium. */
@@ -91,6 +97,12 @@ public final class OwnTerrain {
 	 * one draw a frame whose instance order is vanilla's visible sections far to near.
 	 */
 	public static final boolean TRANSLUCENT = Boolean.getBoolean("mcopt.own.translucent");
+	/**
+	 * -Dmcopt.own.rgssEarly (default true): with RGSS texture filtering, a fragment RGSS gives no weight to (its texel at least a pixel
+	 * wide) takes the nearest sample alone, not the eight others too (terrain.metal sampleRGSS; exact). The idea is mcopt's PR 17.
+	 * M2 Pro 3024x1756 with RGSS, four launches each: walking 560 -> 773 fps, flying 483 -> 532.
+	 */
+	private static final boolean RGSS_EARLY = Boolean.parseBoolean(System.getProperty("mcopt.own.rgssEarly", "true"));
 	/** -Dmcopt.own.level=true: opaque terrain samples the atlas at a computed level instead of with gradients (see terrain.metal). */
 	private static final boolean LEVEL = Boolean.getBoolean("mcopt.own.level");
 	/**
@@ -420,7 +432,7 @@ public final class OwnTerrain {
 		this.encoder = encoder;
 		this.ctx = MetalBridge.ctx(encoder);
 		this.enc = MetalBridge.enc(encoder);
-		this.own = OwnNative.create(this.ctx, (SPHERE_FOG ? "#define OWN_SPHERE_FOG 1\n" : "") + (OwnPosTable.ON ? "#define OWN_EXACT_POS 1\n" : "") + (OwnQrec.ON ? "#define OWN_QREC 1\n" : "") + (TFLAT ? "#define OWN_TFLAT 1\n" : "") + (OwnFrag.EXACT_SHIFT != 2 ? "#define A1_SH " + OwnFrag.EXACT_SHIFT + "\n" : "") + resource("/mcopt/own/terrain.metal"), COMPACT, FAT, CPU_CLIP);
+		this.own = OwnNative.create(this.ctx, (SPHERE_FOG ? "#define OWN_SPHERE_FOG 1\n" : "") + (OwnPosTable.ON ? "#define OWN_EXACT_POS 1\n" : "") + (OwnQrec.ON ? "#define OWN_QREC 1\n" : "") + (RGSS_EARLY ? "" : "#define OWN_RGSS_ALL 1\n") + (TFLAT ? "#define OWN_TFLAT 1\n" : "") + (OwnFrag.EXACT_SHIFT != 2 ? "#define A1_SH " + OwnFrag.EXACT_SHIFT + "\n" : "") + resource("/mcopt/own/terrain.metal"), COMPACT, FAT, CPU_CLIP);
 		// -Dmcopt.own.hizTile=true: the per-quad path's pyramid in one tiled pass for its first five levels (padded to 32 texels)
 		applyNativeFlags();
 		// (-Dmcopt.own.arena.initialUnits=N, measurement only: a smaller first arena, so a short run in a small world grows it through every

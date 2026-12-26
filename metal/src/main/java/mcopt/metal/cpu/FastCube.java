@@ -16,6 +16,9 @@ import org.joml.Vector3f;
  * a box. Bit-identical: the positions and normals come from vanilla's own JOML and PoseStack calls on the same values, the vertices
  * keep vanilla's order, and the builder ends as vanilla's addVertex calls leave it (only the format's padding byte, which vanilla
  * leaves as it was, becomes 0). Any other vertex consumer gets vanilla's addVertex calls (ModelCubeMixin).
+ *
+ * @relies net.minecraft.client.model.geom.ModelPart$Cube.compile: the same vertices in the same order
+ * @relies com.mojang.blaze3d.vertex.BufferBuilder.addVertex: the bytes and state it leaves are written here at once
  */
 public final class FastCube {
 	private static final boolean USABLE = FastItems.usable() && ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN;

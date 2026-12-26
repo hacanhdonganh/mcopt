@@ -34,6 +34,7 @@ public final class CpuMixinPlugin implements IMixinConfigPlugin {
 		if (name.startsWith("BlockEntityCull")) return Boolean.getBoolean("mcopt.cpu.blockEntityCull");
 		if (name.startsWith("SectionBudget")) return Integer.getInteger("mcopt.cpu.sectionBudgetUs", 0) > 0;
 		if (name.startsWith("SectionQueue")) return Boolean.getBoolean("mcopt.cpu.sectionQueue");
+		if (name.startsWith("SectionRing")) return Boolean.getBoolean("mcopt.cpu.sectionRing");
 		if (name.startsWith("EntitySort")) return Boolean.getBoolean("mcopt.cpu.entitySort");
 		if (name.startsWith("VertexSort")) return Boolean.getBoolean("mcopt.cpu.vertexSort");
 		if (name.startsWith("BiomeColor")) return Boolean.getBoolean("mcopt.cpu.biomeColor");

@@ -16,6 +16,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * its neighbours, for the mesh workers) in one frame. Here a frame stops taking up new sections N microseconds after its first one (or a
  * quarter of the frame before, if that is longer, so that a slow frame rate doesn't slow the loading); the others stay dirty and the next
  * frames take them, nearest first as before. Sections that have a mesh already (changed blocks) are never put off.
+ *
+ * @relies SectionUpdateTracker.hasAllNeighbors only from LevelExtractor.extract: a section answered no stays dirty and is asked again in the
+ *     next frame
  */
 @Mixin(LevelExtractor.class)
 abstract class SectionBudgetMixin {

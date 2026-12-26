@@ -17,6 +17,10 @@ import org.joml.Vector3f;
  * (into a reused vector), and each byte is written with BufferBuilder's encoding at its offset; the builder's vertex count, last-vertex
  * pointer and missing-element mask end as vanilla's calls leave them. Another format, a line topology, a builder not building or near
  * its vertex limit take vanilla's path.
+ *
+ * @relies net.minecraft.client.gui.font.glyphs.BakedSheetGlyph.render: the same corners in the same order
+ * @relies net.minecraft.client.gui.font.glyphs.BakedSheetGlyph.renderChar: the same corners in the same order
+ * @relies net.minecraft.client.gui.font.glyphs.BakedSheetGlyph.buildEffect: the same corners in the same order
  */
 public final class FastText {
 	public static final boolean ON = Boolean.getBoolean("mcopt.cpu.text");

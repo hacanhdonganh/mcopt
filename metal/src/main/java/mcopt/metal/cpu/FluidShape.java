@@ -18,6 +18,10 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * at full height), and the diagonal only if it is reached through such a side and then the neighbour's side towards it; a side reached
  * only round the diagonal counts too. Where every side is open (no waterlogged shapes about) the samples, their weights and the order
  * they are added in are vanilla's: the same heights. Looks only; the fluid's physics are untouched.
+ *
+ * @relies net.minecraft.client.renderer.block.FluidRenderer.calculateAverageHeight: the same samples, weights and order here
+ * @relies net.minecraft.client.renderer.block.FluidRenderer.addWeightedHeight: the same samples, weights and order here
+ * @relies net.minecraft.client.renderer.block.FluidRenderer.getHeight: the same samples, weights and order here
  */
 public final class FluidShape {
 	private FluidShape() {

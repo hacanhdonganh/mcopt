@@ -2079,6 +2079,13 @@ static float4 sampleNearest(texture2d<float> source, sampler s, float2 uv, float
 	return sampleNearestG(source, s, uv, pixelSize, du, dv, texelScreenSize);
 }
 
+// (-Dmcopt.own.rgssEarly=false, prepended by OwnTerrain: vanilla's shader, every sample always taken)
+#ifdef OWN_RGSS_ALL
+constant bool RGSS_EARLY = false;
+#else
+constant bool RGSS_EARLY = true;
+#endif
+
 static float4 sampleRGSS(texture2d<float> source, sampler s, float2 uv, float2 pixelSize) {
 	float2 du = dfdx(uv);
 	float2 dv = dfdy(uv);
@@ -2088,6 +2095,10 @@ static float4 sampleRGSS(texture2d<float> source, sampler s, float2 uv, float2 p
 	float transitionStart = minPixelSize * 1.0;
 	float transitionEnd = minPixelSize * 2.0;
 	float blendFactor = smoothstep(transitionStart, transitionEnd, maxTexelSize);
+	// (the result is mix(nearest, rgss, blendFactor): where a texel is at least a pixel wide that is the nearest sample itself, so the
+	// eight others are left out. Taken before the branch, so that a SIMD group with both kinds takes it once.)
+	float4 nearestColor = sampleNearestG(source, s, uv, pixelSize, du, dv, texelScreenSize);
+	if (RGSS_EARLY && blendFactor <= 0.0f) return nearestColor;
 	float duLength = length(du);
 	float dvLength = length(dv);
 	float minDerivative = min(duLength, dvLength);
@@ -2108,7 +2119,6 @@ static float4 sampleRGSS(texture2d<float> source, sampler s, float2 uv, float2 p
 	rgssColorLow *= 0.25;
 	rgssColorHigh *= 0.25;
 	float4 rgssColor = mix(rgssColorLow, rgssColorHigh, mipBlend);
-	float4 nearestColor = sampleNearestG(source, s, uv, pixelSize, du, dv, texelScreenSize);
 	return mix(nearestColor, rgssColor, blendFactor);
 }
 

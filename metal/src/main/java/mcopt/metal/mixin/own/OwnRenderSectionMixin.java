@@ -21,6 +21,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /**
  * A compiled section's solid and cutout layers go to our arena on the worker that meshed them (vanilla's uber buffers and their
  * staging copy are skipped for those layers), and the section's mesh changes reach our section table.
+ *
+ * @relies SectionRenderDispatcher$RenderSection$CompileTask.doTask: compile, a new CompiledSectionMesh, addSectionBuffersToUberBuffer for each
+ *     layer, on one worker
+ * @relies SectionRenderDispatcher$RenderSection.checkSectionMesh: sets the mesh once every layer is uploaded and releases the one it replaces
+ * @relies SectionRenderDispatcher$RenderSection.setSectionMesh only from SectionRenderDispatcher$RenderSection$CompileTask.doTask,
+ *     SectionRenderDispatcher$RenderSection.checkSectionMesh: every mesh a section gets reaches our table here
+ * @relies SectionRenderDispatcher$RenderSection.releaseSectionMesh only from SectionRenderDispatcher$RenderSection$CompileTask.doTask,
+ *     SectionRenderDispatcher$RenderSection.checkSectionMesh, SectionRenderDispatcher$RenderSection.reset: every mesh replaced comes through here,
+ *     so its place in the arena is freed once
+ * @relies SectionRenderDispatcher$RenderSection.addSectionBuffersToUberBuffer only from
+ *     SectionRenderDispatcher$RenderSection$CompileTask.doTask, SectionRenderDispatcher$RenderSection$ResortTransparencyTask.doTask: no other
+ *     upload of a section's layers
+ * @relies SectionRenderDispatcher$RenderSection.index written only from SectionRenderDispatcher$RenderSection.<init>: our section table goes
+ *     by it
  */
 @Mixin(SectionRenderDispatcher.RenderSection.class)
 abstract class OwnRenderSectionMixin {

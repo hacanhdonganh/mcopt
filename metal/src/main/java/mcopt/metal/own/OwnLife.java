@@ -15,6 +15,13 @@ package mcopt.metal.own;
  * any mesh) or the reset runs first and the store sees the cancellation. Nothing changes when no section is reset during a compile.
  * Known limit, shared with vanilla: the empty-result branch of CompileTask.doTask publishes (setSectionMesh) outside the lock without a
  * cancellation re-check.
+ *
+ * @relies net.minecraft.client.renderer.chunk.SectionRenderDispatcher$RenderSection.reset only from
+ *     SectionRenderDispatcher$RenderSection.setSectionNode, ViewArea.releaseAllBuffers: the render thread
+ * @relies net.minecraft.client.renderer.chunk.SectionRenderDispatcher$RenderSection.cancelTasks: marks the running compile cancelled before
+ *     reset swaps the mesh
+ * @relies net.minecraft.client.renderer.chunk.SectionRenderDispatcher$RenderSection$SectionTask.isCancelled written only from
+ *     SectionRenderDispatcher$RenderSection$SectionTask.cancel: a cancelled task stays cancelled
  */
 public final class OwnLife {
 	public static final boolean ON = Boolean.getBoolean("mcopt.own.int.lifeFix");

@@ -48,6 +48,11 @@ import org.jspecify.annotations.Nullable;
  * Classic translucency uses BLOCK vertices with the game's index sorting. Results carries the OwnQuads (OwnQuadHolder) to the upload
  * hook; each own layer appears in renderedLayers as a 4-byte placeholder MeshData whose draw state has the layer's real
  * counts, so vanilla's task flow (section draws, upload callbacks, mesh swap) is unchanged.
+ *
+ * @relies net.minecraft.client.renderer.chunk.SectionCompiler.getOrBeginLayer: part of compile, restated here
+ * @relies net.minecraft.client.renderer.chunk.SectionCompiler.handleBlockEntity: part of compile, restated here
+ * @relies com.mojang.blaze3d.vertex.MeshData.sortQuads: the game's sort of the translucent quads, given ours
+ * @relies com.mojang.blaze3d.vertex.MeshData.decodeQuadCentroids: the game's sort of the translucent quads, given ours
  */
 public final class OwnMesher {
 	public static final String MODE = System.getProperty("mcopt.own.mesh", "false");

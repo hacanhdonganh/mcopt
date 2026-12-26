@@ -14,6 +14,10 @@ import net.minecraft.world.level.chunk.Palette;
  * just arrived. Vanilla walks the 256 columns one after another, a palette lookup and two block position updates per block, on the render
  * thread; a row of chunks arriving in flight made it the largest part of the slow frames. Here every section is unpacked once and walked
  * layer by layer over the columns still open, and air under air is passed without the occlusion test (it never occludes). Same result.
+ *
+ * @relies net.minecraft.world.level.lighting.ChunkSkyLightSources.fillFrom: the scan is restated here
+ * @relies net.minecraft.world.level.lighting.ChunkSkyLightSources.findLowestSourceY: the scan is restated here
+ * @relies net.minecraft.world.level.lighting.ChunkSkyLightSources.isEdgeOccluded: the scan is restated here
  */
 public final class SkySources {
 	/** Vanilla's test of one block edge: whether `below` keeps the light coming down through `above` out. */

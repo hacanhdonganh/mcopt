@@ -18,6 +18,9 @@ import org.joml.Vector3f;
  * missing-element mask end as vanilla's calls leave them. A builder of another format, with a line topology, no longer building, or
  * within four vertices of its limit takes vanilla's path (which then fails or goes on exactly as before). Items' quads:
  * FastItems.
+ *
+ * @relies net.minecraft.client.renderer.state.level.QuadParticleRenderState.renderRotatedQuad: the same vertices are written here
+ * @relies net.minecraft.client.renderer.state.level.QuadParticleRenderState.renderVertex: the same vertices are written here
  */
 public final class FastParticles {
 	private static final String PROP = System.getProperty("mcopt.cpu.particles", "");

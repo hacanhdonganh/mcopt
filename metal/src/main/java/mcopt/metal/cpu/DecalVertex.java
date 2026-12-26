@@ -15,6 +15,13 @@ import org.joml.Vector3f;
  * BufferBuilder's per-element path, the texture coordinates worked out in setNormal. Here the same JOML calls on the same values work them
  * out (into the decal's own vectors, which end as vanilla leaves them) and the BufferBuilder gets one whole vertex (crumbling is BLOCK: its
  * own one-call path). Same bytes: colour -1, the decal's coordinates, light; overlay and normal, not in BLOCK, dropped as before.
+ *
+ * @relies com.mojang.blaze3d.vertex.SheetedDecalTextureGenerator.addVertex: the decal's coordinates are worked out the same way here
+ * @relies com.mojang.blaze3d.vertex.SheetedDecalTextureGenerator.setUv: the decal's coordinates are worked out the same way here
+ * @relies com.mojang.blaze3d.vertex.SheetedDecalTextureGenerator.setNormal: the decal's coordinates are worked out the same way here
+ * @relies com.mojang.blaze3d.vertex.SheetedDecalTextureGenerator.setSheetedDecalUv: the decal's coordinates are worked out the same way here
+ * @relies com.mojang.blaze3d.vertex.SheetedDecalTextureGenerator.setColor: the decal's coordinates are worked out the same way here
+ * @relies com.mojang.blaze3d.vertex.SheetedDecalTextureGenerator.setUv2: the decal's coordinates are worked out the same way here
  */
 public final class DecalVertex {
 	private DecalVertex() {
